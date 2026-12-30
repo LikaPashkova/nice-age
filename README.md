@@ -1,0 +1,103 @@
+# nice-age
+
+Brain-training PWA for an elderly user: one word game and one memory game, Ukrainian UI.
+Vanilla JS (ES modules), no build step, no dependencies.
+Progress and history are an append-only event log (IndexedDB on the device, Supabase in the cloud).
+
+## Run locally
+
+```
+python3 -m http.server 8080
+```
+
+Open `http://localhost:8080`.
+
+## Layout
+
+```
+index.html, config.js, manifest.webmanifest, sw.js
+css/app.css
+js/main.js            boot, navigation, screens
+js/core/              event log, progress, sync, content loader, dictionary, platform
+js/engines/           anagram.js (word game), memory.js (memory game), rules.js (content validation)
+js/screens/admin.js   hidden history screen
+content/manifest.json modes, activities, packs
+content/packs/        levels
+content/dict/uk.txt   word list, 56,345 words
+supabase/schema.sql   tables, functions, analytics views
+tools/                content checker, word finder, dictionary builder, smoke test
+```
+
+## Deploy
+
+1. Supabase: run `supabase/schema.sql` in the SQL editor. It is idempotent.
+2. `config.js`: set `profileId`, `supabaseUrl`, `supabaseKey` (publishable key only, never the database password).
+3. Upload the repository to any static hosting with HTTPS. `index.html` must be at the root.
+4. Phone, once: open the URL in Chrome, install to the home screen, launch once while online.
+
+Content, code and `config.js` are picked up on the next online launch. Offline the last loaded version is used.
+
+## Content
+
+`content/manifest.json` lists modes, activities and packs. `enabled: false` hides an item.
+The ids of activities, packs and levels are progress keys: never rename them.
+
+Word game pack (`content/packs/words.json`):
+
+- `letters`: the tiles of a level.
+- `words`: riddles, each with `w`, optional `emoji` or `image`, and `hint`.
+- `dict`: word list of the pack. Every other word from it that fits the letters is a bonus word.
+- `bonus`: extra bonus words missing from the dictionary. `skip`: dictionary words that must not count.
+- `picture`: `always` (default) or `hint`. `lang`: text-to-speech language.
+
+Memory game packs (`content/packs/pairs-*.json`):
+
+- A pack is a difficulty group shown on the levels page.
+- A level has `pairs`, `cols` and `set`: one set name or a list of names from `pairs-sets.json`.
+- A card is an emoji, an image path, one or two characters, or `{ "a", "b" }` for two different faces.
+
+Tools:
+
+```
+node tools/check-content.mjs            validate content
+node tools/check-content.mjs --words    also list bonus words per level
+node tools/find-words.mjs <LETTERS>     every dictionary word that fits the letters
+```
+
+## History
+
+On the device: five quick taps on the version line of the home screen open the admin screen.
+
+In Supabase:
+
+```sql
+select * from analytics.daily         order by day desc;
+select * from analytics.sessions      order by started_at desc;
+select * from analytics.levels        order by ts desc;
+select * from analytics.mistakes      order by ts desc;
+select * from analytics.bonus         order by ts desc;
+select * from analytics.bonus_balance;
+select * from public.events           where type = 'error' order by ts desc;
+```
+
+Event types: `app_open`, `app_hidden`, `level_start`, `word_found`, `attempt_wrong`, `hint_used`,
+`bonus_earned`, `level_complete`, `level_exit`, `setting_change`, `progress_reset`, `error`.
+
+## Dictionary
+
+`content/dict/uk.txt` is built from [brown-uk/dict_uk](https://github.com/brown-uk/dict_uk)
+(data licence: CC BY-NC-SA 4.0, non-commercial use, attribution, share-alike).
+
+```
+git clone --depth 1 https://github.com/brown-uk/dict_uk
+python3 tools/build-dict.py dict_uk content/dict/uk.txt
+```
+
+Words listed in `tools/dict-block.txt` are left out.
+
+## Tests
+
+```
+pip install playwright && playwright install chromium
+python3 tools/smoke_test.py
+```

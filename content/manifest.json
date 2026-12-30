@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "version": "2026-12-29.2",
+  "title": "Розминка",
+  "bonus": { "name": "Зірочки", "icon": "⭐" },
+  "modes": [
+    { "id": "train", "title": "Тренуватись", "icon": "🧠", "enabled": true },
+    { "id": "play", "title": "Гратись", "icon": "🎲", "enabled": true }
+  ],
+  "activities": [
+    {
+      "id": "words",
+      "mode": "train",
+      "engine": "anagram",
+      "title": "Слова з букв",
+      "icon": "📝",
+      "about": "Складайте слова з плиток",
+      "enabled": true,
+      "packs": ["packs/words.json"]
+    },
+    {
+      "id": "pairs",
+      "mode": "play",
+      "engine": "memory",
+      "title": "Пари",
+      "icon": "🃏",
+      "about": "Знайдіть однакові картки",
+      "enabled": true,
+      "packs": ["packs/pairs-easy.json", "packs/pairs-mid.json", "packs/pairs-hard.json"]
+    }
+  ]
+}

@@ -2,7 +2,7 @@ import cfg from '../../config.js';
 import * as db from './db.js';
 import { RULES } from '../engines/rules.js';
 
-const SHAPE = 3;
+const SHAPE = 4;
 
 async function fetchJson(url, ms = 8000) {
   const ctrl = new AbortController();

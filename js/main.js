@@ -6,12 +6,13 @@ import { loadContent } from './core/content.js';
 import { loadDict } from './core/dict.js';
 import { initSync, push, restore, scheduleSync, syncState, pendingCount } from './core/sync.js';
 import * as fx from './core/platform.js';
-import { levelKey, bonusBalance } from './core/progress.js';
+import { levelKey, bonusBalance, localDay } from './core/progress.js';
+import { TIER_COUNT, tiersOf, tierDone, pick, locate, after, firstOpen, leastPlayed, sizeLabel } from './core/tiers.js';
+import { praise } from './core/praise.js';
 import { engines } from './engines/index.js';
 import { screenAdmin } from './screens/admin.js';
 
 const app = document.getElementById('app');
-const PRAISE = ['Молодець!', 'Чудово!', 'Так тримати!', 'Розумниця!'];
 
 let content = null;
 let cleanup = null;
@@ -119,7 +120,7 @@ function bar({ title, back = true, home = true }) {
 const actById = (id) => content.activities.find((a) => a.id === id);
 const packById = (a, id) => a.packs.find((p) => p.id === id);
 const doneTimes = (a, p, l) => (log.progress.levels[levelKey(a.id, p.id, l.id)] || {}).done || 0;
-const doneCount = (a, p) => p.levels.filter((l) => doneTimes(a, p, l) > 0).length;
+const doneOf = (a) => (it) => doneTimes(a, it.pack, it.level);
 
 function tile({ ico, title, sub, cls = '', done = false, onTap, attrs = {} }) {
   return h('button', { class: `tile ${cls}`.trim(), onclick: onTap, ...attrs },
@@ -185,56 +186,47 @@ function screenMode(r) {
   ];
 }
 
-function firstOpenLevel(a) {
-  for (const p of a.packs) {
-    const index = p.levels.findIndex((l) => doneTimes(a, p, l) === 0);
-    if (index >= 0) return { pack: p, index };
-  }
-  return null;
-}
-
-function nextLevel(a, p, index) {
-  if (index + 1 < p.levels.length) return { pack: p, index: index + 1 };
-  const at = a.packs.indexOf(p);
-  return at >= 0 && at + 1 < a.packs.length ? { pack: a.packs[at + 1], index: 0 } : null;
+function confirmDialog({ title, text, yes, no, onYes }) {
+  if (app.querySelector('.overlay')) return;
+  const box = h('div', { class: 'overlay' },
+    h('div', { class: 'dialog', role: 'dialog', 'aria-label': title },
+      h('h2', null, title),
+      h('p', null, text),
+      h('button', { class: 'btn primary', 'data-nav': 'yes', onclick: () => { box.remove(); onYes(); } }, yes),
+      h('button', { class: 'btn', 'data-nav': 'no', onclick: () => box.remove() }, no)));
+  app.append(box);
 }
 
 function screenLevels(r) {
   const a = actById(r.activity);
-  const many = a.packs.length > 1;
-  const open = firstOpenLevel(a);
-  const started = a.packs.some((p) => doneCount(a, p) > 0);
-  const target = open || { pack: a.packs[0], index: 0 };
-  const play = (p, index) => go({ name: 'game', activity: a.id, pack: p.id, index });
-
-  const label = !open ? 'Грати ще раз' : started ? 'Продовжити' : 'Почати';
-  const where = open && started ? `${many ? `${target.pack.title} · ` : ''}рівень ${target.index + 1}` : '';
+  const tiers = tiersOf(a);
+  const done = doneOf(a);
+  const play = (it) => go({ name: 'game', activity: a.id, pack: it.pack.id, index: it.index });
+  const again = (title, it) => confirmDialog({ title, text: 'Пройти їх ще раз?', yes: 'Так, ще раз', no: 'Ні', onYes: () => play(it) });
+  const open = firstOpen(tiers, done);
 
   return [
     bar({ title: a.title }),
     h('main', { class: 'screen' },
-      h('button', { class: 'btn primary sticky', 'data-nav': 'continue', onclick: () => play(target.pack, target.index) },
-        h('span', { class: 'two' }, h('span', null, label), where ? h('small', null, where) : null),
-        icon('next')),
-      a.packs.map((p) => h('section', { class: 'group', 'data-group': p.id },
-        many
-          ? h('div', { class: 'group-head' },
-            p.icon ? h('span', { class: 'group-ico' }, p.icon) : null,
-            h('span', { class: 'group-title' }, p.title),
-            h('span', { class: 'group-sub' }, [p.about, `${doneCount(a, p)} з ${p.levels.length}`].filter(Boolean).join(' · ')))
-          : h('p', { class: 'lead small' }, 'Або оберіть рівень'),
-        h('div', { class: 'levels' }, p.levels.map((l, i) => {
-          const done = doneTimes(a, p, l) > 0;
-          const isNext = !!open && open.pack === p && open.index === i;
-          return h('button', {
-            class: `lvl${done ? ' done' : ''}${isNext ? ' next' : ''}`,
-            'data-pack': p.id,
-            'data-level': i,
-            'aria-label': `${many ? `${p.title}, ` : ''}рівень ${i + 1}${done ? ', пройдено' : ''}`,
-            onclick: () => play(p, i),
-          }, String(i + 1), done ? icon('check', 'lvl-check') : null);
-        })))),
-    ),
+      h('button', {
+        class: 'btn primary start',
+        'data-nav': 'start',
+        onclick: () => (open ? play(open.item) : again('Усі рівні пройдено', leastPlayed(tiers, done).item)),
+      }, icon('play'), h('span', null, 'Почати')),
+      h('p', { class: 'lead left' }, 'Рівень'),
+      tiers.map((t) => {
+        const all = tierDone(t, done);
+        return h('button', {
+          class: `tile tier tier-${t.id}${all ? ' all-done' : ''}`,
+          'data-tier': t.id,
+          onclick: () => (all ? again(t.all, pick(t, done)) : play(pick(t, done))),
+        },
+        h('span', { class: 'dots', 'aria-hidden': 'true' }, Array.from({ length: TIER_COUNT }, (_, i) => h('i', { class: i <= t.rank ? 'on' : null }))),
+        h('span', { class: 'tile-text' },
+          h('span', { class: 'tile-title' }, t.title),
+          h('span', { class: 'sub' }, all ? 'усі пройдено' : sizeLabel(t, engines[a.engine]))),
+        all ? icon('check', 'done-mark') : null);
+      })),
   ];
 }
 
@@ -270,9 +262,11 @@ function screenGame(r) {
     complete: (stats = {}, message = '') => {
       if (finished) return;
       finished = true;
-      logEvent('level_complete', { ...ids, index: r.index, duration_ms: Date.now() - startedAt, ...stats });
+      const durationMs = Date.now() - startedAt;
+      const prev = lastResult(ids);
+      logEvent('level_complete', { ...ids, index: r.index, duration_ms: durationMs, ...stats });
       push();
-      setTimeout(() => { if (top() === r) finishDialog(r, a, p, message, stats); }, 800);
+      setTimeout(() => { if (top() === r) finishDialog(r, a, p, message, stats, durationMs, prev); }, 800);
     },
   });
 
@@ -282,23 +276,52 @@ function screenGame(r) {
     if (!finished) logEvent('level_exit', { ...ids, index: r.index, duration_ms: Date.now() - startedAt });
   };
 
-  return [bar({ title: a.packs.length > 1 ? `${p.title} ${r.index + 1}` : `Рівень ${r.index + 1}` }), root];
+  const here = locate(tiersOf(a), { pack: p, index: r.index });
+  return [bar({ title: here ? `${here.tier.title} ${here.at + 1}` : `Рівень ${r.index + 1}` }), root];
 }
 
-function finishDialog(r, a, p, message, stats = {}) {
+function lastResult(ids) {
+  for (let i = log.events.length - 1; i >= 0; i--) {
+    const e = log.events[i];
+    const pl = e.payload || {};
+    if (e.type === 'level_complete' && pl.activity === ids.activity && pl.pack === ids.pack && pl.level === ids.level) return pl;
+  }
+  return null;
+}
+
+function dayCounts() {
+  const days = log.progress.days;
+  const now = Date.now();
+  const todayKey = localDay(now);
+  const count = (k) => (days[k] || {}).levels || 0;
+  return {
+    today: count(todayKey),
+    yesterday: count(localDay(now - 24 * 60 * 60 * 1000)),
+    best: Math.max(0, ...Object.keys(days).filter((k) => k !== todayKey).map(count)),
+  };
+}
+
+function finishDialog(r, a, p, message, stats = {}, durationMs = 0, prev = null) {
   const ico = content.bonus.icon;
-  const next = nextLevel(a, p, r.index);
-  const groupDone = r.index + 1 === p.levels.length && next && next.pack !== p;
-  const title = !next ? 'Усе пройдено!' : PRAISE[Math.floor(Math.random() * PRAISE.length)];
+  const tiers = tiersOf(a);
+  const done = doneOf(a);
+  const here = locate(tiers, { pack: p, index: r.index });
+  const inTier = here ? after(here.tier, here.at, done) : null;
+  const open = inTier ? null : firstOpen(tiers, done);
+  const next = inTier || (open && open.item);
+  const words = praise({ stats, fallback: message, durationMs, prev, ...dayCounts() });
+  const title = !next ? 'Усе пройдено!' : inTier || !here ? words.title : `${here.tier.all}!`;
   app.append(h('div', { class: 'overlay' },
     h('div', { class: 'dialog', role: 'dialog', 'aria-label': title },
       icon('star', 'bigstar'),
       h('h2', null, title),
-      message ? h('p', null, message) : null,
+      words.fact ? h('p', { class: 'fact' }, words.fact) : null,
+      words.plain ? h('p', null, words.plain) : null,
+      words.day ? h('p', { class: 'day' }, words.day) : null,
       stats.bonus > 0 ? h('p', { class: 'bonus-won' }, `${ico} +${stats.bonus} за бонусні слова`) : null,
-      groupDone ? h('p', { class: 'muted' }, `Далі — «${next.pack.title}»`) : null,
+      open ? h('p', { class: 'muted' }, `Далі — «${open.tier.title}»`) : null,
       next ? h('button', { class: 'btn primary', 'data-nav': 'next', onclick: () => replace({ ...r, pack: next.pack.id, index: next.index }) }, h('span', null, 'Далі'), icon('next')) : null,
-      h('button', { class: 'btn', 'data-nav': 'levels', onclick: goBack }, icon('list'), h('span', null, 'До списку рівнів')))));
+      h('button', { class: 'btn', 'data-nav': 'main', onclick: goHome }, icon('home'), h('span', null, 'Головний екран')))));
 }
 
 const SCREENS = {
@@ -425,6 +448,13 @@ async function boot() {
   for (const a of content.activities) for (const p of a.packs) if (p.dictUrl) loadDict(p.dictUrl);
 
   logEvent('app_open', envInfo());
+
+  if (cfg.testHooks) {
+    window.__openLevel = (activity, pack, index) => {
+      navAt = 0;
+      go({ name: 'game', activity, pack, index });
+    };
+  }
 
   try {
     history.replaceState({ d: 0 }, '');

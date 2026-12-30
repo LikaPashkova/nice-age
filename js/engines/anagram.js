@@ -14,6 +14,9 @@ const SIZES = [
 const MIN_WORD = 2;
 
 export const anagram = {
+  size: (level) => level.letters.length,
+  unit: ['буква', 'букви', 'букв'],
+
   mount(root, { pack, level, saved, bonusFound: bonusSaved, bonusIcon = '⭐', log, award, complete }) {
     const lang = pack.lang || cfg.ttsLang;
     const picAlways = level.picture !== 'hint';

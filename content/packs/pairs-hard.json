@@ -3,6 +3,7 @@
   "title": "Складно",
   "icon": "🔴",
   "about": "20–24 картки",
+  "tier": "hard",
   "setsFrom": "pairs-sets.json",
   "levels": [
     {"id": "mh-01", "pairs": 10, "cols": 4, "set": "animals"},

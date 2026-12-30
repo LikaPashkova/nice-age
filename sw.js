@@ -12,6 +12,8 @@ const PRECACHE = [
   'js/core/platform.js',
   'js/core/db.js',
   'js/core/progress.js',
+  'js/core/tiers.js',
+  'js/core/praise.js',
   'js/core/log.js',
   'js/core/sync.js',
   'js/core/content.js',

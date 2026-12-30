@@ -4,6 +4,7 @@ const svg = (body) =>
 const ICONS = {
   back: svg('<path d="M19 12H5"/><path d="M11 5l-7 7 7 7"/>'),
   next: svg('<path d="M5 12h14"/><path d="M13 5l7 7-7 7"/>'),
+  play: '<svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true"><path fill="currentColor" d="M8 4.8v14.4a1 1 0 001.5.9l12-7.2a1 1 0 000-1.8l-12-7.2A1 1 0 008 4.8z"/></svg>',
   home: svg('<path d="M3 11.5l9-8 9 8"/><path d="M5.5 10v10H10v-6h4v6h4.5V10"/>'),
   soundOn: svg('<path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 9a4.5 4.5 0 010 6"/><path d="M19 6.5a8 8 0 010 11"/>'),
   soundOff: svg('<path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M17 9.5l5 5"/><path d="M22 9.5l-5 5"/>'),
@@ -11,7 +12,6 @@ const ICONS = {
   shuffle: svg('<path d="M3 7h3.5l11 10H21"/><path d="M3 17h3.5l3-2.7"/><path d="M14.5 9.7l3-2.7H21"/><path d="M18.5 4.5L21 7l-2.5 2.5"/><path d="M18.5 14.5L21 17l-2.5 2.5"/>'),
   erase: svg('<path d="M21 5H9l-6 7 6 7h12a1 1 0 001-1V6a1 1 0 00-1-1z"/><path d="M17 9.5l-5 5"/><path d="M12 9.5l5 5"/>'),
   check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
-  list: svg('<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>'),
   star: '<svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true"><path fill="currentColor" d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z"/></svg>',
 };
 
@@ -32,6 +32,15 @@ export function h(tag, props, ...kids) {
     el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
   }
   return el;
+}
+
+export function plural(n, forms) {
+  const a = Math.abs(n) % 100;
+  const b = a % 10;
+  if (a > 10 && a < 20) return forms[2];
+  if (b === 1) return forms[0];
+  if (b > 1 && b < 5) return forms[1];
+  return forms[2];
 }
 
 export function icon(name, cls = '') {

@@ -10,6 +10,15 @@ export function canCompose(word, letters) {
   return true;
 }
 
+export const TIER_IDS = ['easy', 'mid', 'hard', 'genius'];
+
+function tierOf(lv, pack, problems, where) {
+  const tier = lv.tier || pack.tier;
+  if (TIER_IDS.includes(tier)) return tier;
+  problems.push(`${where}: "tier" must be one of ${TIER_IDS.join(', ')}`);
+  return TIER_IDS[0];
+}
+
 export function normalizeAnagram(pack, problems = []) {
   if (!pack || !pack.id || !Array.isArray(pack.levels)) {
     problems.push('pack must have "id" and "levels"');
@@ -50,7 +59,7 @@ export function normalizeAnagram(pack, problems = []) {
     const skip = (lv.skip || []).map((x) => chars(x).join('')).filter(Boolean);
 
     seen.add(lv.id);
-    levels.push({ id: String(lv.id), letters, words, bonus, skip, picture: lv.picture || pack.picture || 'always' });
+    levels.push({ id: String(lv.id), tier: tierOf(lv, pack, problems, where), letters, words, bonus, skip, picture: lv.picture || pack.picture || 'always' });
   }
   if (!levels.length) {
     problems.push('pack has no valid levels');
@@ -107,6 +116,7 @@ export function normalizeMemory(pack, problems = []) {
     seen.add(lv.id);
     levels.push({
       id: String(lv.id),
+      tier: tierOf(lv, pack, problems, where),
       pairs,
       cols: Number(lv.cols) || (pairs <= 4 ? 2 : pairs <= 6 ? 3 : 4),
       showMs: Number(lv.showMs) || 0,

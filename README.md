@@ -18,7 +18,7 @@ Open `http://localhost:8080`.
 index.html, config.js, manifest.webmanifest, sw.js
 css/app.css
 js/main.js            boot, navigation, screens
-js/core/              event log, progress, sync, content loader, dictionary, platform
+js/core/              event log, progress, sync, content loader, dictionary, platform, difficulty tiers, praise
 js/engines/           anagram.js (word game), memory.js (memory game), rules.js (content validation)
 js/screens/admin.js   hidden history screen
 content/manifest.json modes, activities, packs
@@ -42,6 +42,9 @@ Content, code and `config.js` are picked up on the next online launch. Offline t
 `content/manifest.json` lists modes, activities and packs. `enabled: false` hides an item.
 The ids of activities, packs and levels are progress keys: never rename them.
 
+Every level has a `tier`: `easy`, `mid`, `hard` or `genius`. Set it on the level or once on the pack.
+The activity screen shows one button per tier that has levels; there is no level list.
+
 Word game pack (`content/packs/words.json`):
 
 - `letters`: the tiles of a level.
@@ -52,7 +55,7 @@ Word game pack (`content/packs/words.json`):
 
 Memory game packs (`content/packs/pairs-*.json`):
 
-- A pack is a difficulty group shown on the levels page.
+- A pack is a difficulty group: its `tier` applies to all its levels.
 - A level has `pairs`, `cols` and `set`: one set name or a list of names from `pairs-sets.json`.
 - A card is an emoji, an image path, one or two characters, or `{ "a", "b" }` for two different faces.
 

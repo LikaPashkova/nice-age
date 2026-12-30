@@ -3,6 +3,7 @@
   "title": "Середньо",
   "icon": "🟡",
   "about": "12–16 карток",
+  "tier": "mid",
   "setsFrom": "pairs-sets.json",
   "levels": [
     {"id": "mm-01", "pairs": 6, "cols": 3, "set": "food"},

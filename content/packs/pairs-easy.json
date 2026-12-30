@@ -3,6 +3,7 @@
   "title": "Легко",
   "icon": "🟢",
   "about": "6–10 карток",
+  "tier": "easy",
   "setsFrom": "pairs-sets.json",
   "levels": [
     {"id": "me-01", "pairs": 3, "cols": 2, "set": "shapes"},

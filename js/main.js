@@ -94,6 +94,17 @@ function onPop(ev) {
   }
 }
 
+function fitTitle(el) {
+  requestAnimationFrame(() => {
+    let size = parseFloat(getComputedStyle(el).fontSize) || 20;
+    while (size > 16 && el.scrollWidth > el.clientWidth) {
+      size -= 1;
+      el.style.fontSize = `${size}px`;
+    }
+  });
+  return el;
+}
+
 function bar({ title, back = true, home = true }) {
   const snd = h('button', {
     class: 'ibtn',
@@ -113,7 +124,7 @@ function bar({ title, back = true, home = true }) {
     !back && !home ? h('span', { class: 'ibtn ghost' }) : null,
     back ? h('button', { class: 'ibtn wide', 'data-nav': 'back', onclick: goBack }, icon('back'), h('span', null, 'Назад')) : null,
     home ? h('button', { class: 'ibtn', 'data-nav': 'home', 'aria-label': 'На головну', onclick: goHome }, icon('home')) : null,
-    h('div', { class: 'title' }, title),
+    fitTitle(h('div', { class: 'title' }, title)),
     snd);
 }
 

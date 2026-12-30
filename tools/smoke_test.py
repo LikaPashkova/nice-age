@@ -174,7 +174,7 @@ def main():
 
         def enter(word, wait=0):
             letters(word)
-            page.locator(".btn.act.ok").tap()
+            page.locator('[data-act="ok"]').tap()
             if wait:
                 page.wait_for_timeout(wait)
 
@@ -186,7 +186,15 @@ def main():
         check("start opens the first easy level", title() == "Легкий 1", title())
         check("picture and description are visible without any hint", page.locator(".ana-pic").count() == 1 and "розмовляємо" in page.locator(".ana-pic .txt").inner_text())
         check("empty cells of every hidden word are shown, first word is selected", [c["text"] for c in chips()] == ["___", "____"] and "active" in chips()[0]["cls"])
-        check("input row starts empty, no fixed number of letters", typed() == "" and page.locator(".ana-ph").count() == 1)
+        def places():
+            return page.evaluate("() => [...document.querySelectorAll('.ana-typed .slot')].map(s => s.classList.contains('need') ? 'n' : 'e').join('')")
+
+        check("word row has one place per letter, the places of the selected word stand out", typed() == "" and places() == "nnne", places())
+        check("OK sits next to the word, the bottom row keeps the two helpers",
+              page.locator('.ana-input [data-act="ok"]').count() == 1 and page.locator(".actions .btn").count() == 2)
+        caps = page.evaluate("() => [...document.querySelectorAll('.ana-cap')].map(c => c.textContent)")
+        round_tiles = page.evaluate("() => [...document.querySelectorAll('.ltile')].every(t => getComputedStyle(t).borderRadius === '50%')")
+        check("word row and letter tray are labelled, letters are round", caps == ["Ваше слово", "Букви"] and round_tiles, str(caps))
         start = "".join(page.evaluate("() => [...document.querySelectorAll('.ltile')].map(t => t.dataset.ch)"))
         check("tiles never start in solved order", start != "ТОРТ", start)
         check("bonus counter is shown and starts at 0", page.locator(".ana-bonus").get_attribute("data-bonus") == "0")
@@ -194,11 +202,13 @@ def main():
         shot(page, "03-level-1")
 
         letters("Т")
-        page.locator(".btn.act.ok").tap()
+        page.locator('[data-act="ok"]').tap()
         page.wait_for_timeout(200)
         check("OK with a single letter only asks to build a word", page.locator(".toast").count() == 1 and typed() == "Т")
         letters("О")
         check("she can tap any number of letters", typed() == "ТО")
+        check("a used letter leaves an empty ring in the tray", page.locator(".ltile.used").count() == 2
+              and page.evaluate("() => [...document.querySelectorAll('.ltile.used')].every(t => getComputedStyle(t).visibility === 'visible' && t.getBoundingClientRect().width > 0)"))
         page.locator(".ana-input .back1").tap()
         page.wait_for_timeout(100)
         check("backspace removes the last letter", typed() == "Т")
@@ -270,6 +280,7 @@ def main():
         page.locator('.chip[data-word="2"]').tap()
         page.wait_for_timeout(200)
         check("tapping a word in the grid selects it and shows its picture", "active" in chips()[2]["cls"] and "стікає" in page.locator(".ana-pic .txt").inner_text())
+        check("highlighted places follow the selected word", places() == "nnnn", places())
         enter("СТІК", 1000)
         enter("КІТ")
         page.wait_for_selector(".overlay", timeout=4000)
@@ -298,7 +309,7 @@ def main():
 
         def fits():
             return page.evaluate("""() => { const a = document.querySelector('.actions').getBoundingClientRect();
-                const els = [...document.querySelectorAll('.ltile, .ana-input, .ana-pic, .chip')].map(x => x.getBoundingClientRect());
+                const els = [...document.querySelectorAll('.ltile, .ana-input, .ana-pic, .chip, .slot, [data-act="ok"]')].map(x => x.getBoundingClientRect());
                 return document.documentElement.scrollWidth <= innerWidth && a.bottom <= innerHeight + 1
                     && els.every(r => r.left >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= a.top + 1 && r.top >= 56); }""")
         open_level("words", "words", 12, ".ana")
@@ -541,6 +552,9 @@ def main():
         ok = page.evaluate("""() => { const t = [...document.querySelectorAll('.ltile, .ana-input')].map(x => x.getBoundingClientRect()); const a = document.querySelector('.actions').getBoundingClientRect();
             return document.documentElement.scrollWidth <= innerWidth && t.every(r => r.bottom <= a.top + 1 && r.left >= 0 && r.right <= innerWidth) && a.bottom <= innerHeight + 1; }""")
         check("tiles, input and action bar visible on a small screen", ok)
+        ok = page.evaluate("""() => { const t = document.querySelector('.ana-top');
+            return t.scrollHeight <= t.clientHeight + 1 && [...document.querySelectorAll('.slot')].every(x => x.getBoundingClientRect().width >= 24); }""")
+        check("word list needs no scrolling on a small screen", ok)
         tap(page, '[data-nav="home"]')
         tap(page, '[data-mode="play"]')
         tap(page, '[data-activity="pairs"]')
@@ -595,7 +609,36 @@ def main():
         check("app refreshes itself once back on the home screen", page.evaluate("() => window.__marker === undefined"))
         ctx.close()
 
-        print("G. difficulty buttons, replay and praise (tiny content)")
+        print("G. the real phone: 384x748")
+        ctx = browser.new_context(viewport={"width": 384, "height": 748}, device_scale_factor=2.8125, has_touch=True, is_mobile=True, locale="uk-UA", service_workers="block")
+        page = new_page(ctx, with_sync=False)
+        page.goto(BASE)
+        page.wait_for_selector('[data-mode="train"]')
+        tap(page, '[data-mode="train"]')
+        tap(page, '[data-activity="words"]')
+        page.wait_for_selector('[data-nav="start"]')
+        whole = """() => { const t = document.querySelector('.ana-top'); const a = document.querySelector('.actions').getBoundingClientRect();
+            const title = document.querySelector('.bar .title');
+            const els = [...document.querySelectorAll('.ltile, .ana-input, .ana-pic, .chip, .slot, [data-act="ok"]')].map(x => x.getBoundingClientRect());
+            return { scroll: t.scrollHeight - t.clientHeight, inside: a.bottom <= innerHeight + 1 && els.every(r => r.left >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= a.top + 1),
+                title: title.scrollWidth <= title.clientWidth, tile: document.querySelector('.ltile').getBoundingClientRect().width, slot: document.querySelector('.slot').getBoundingClientRect().width }; }"""
+        open_level("words", "words", 12, ".ana")
+        letters("РИБ")
+        page.wait_for_timeout(150)
+        shot(page, "40-phone-level-13")
+        m = page.evaluate(whole)
+        check("5-letter level fits the phone, title is not cut", m["scroll"] <= 0 and m["inside"] and m["title"] and m["tile"] >= 56, str(m))
+        tap(page, '[data-nav="back"]')
+        page.wait_for_selector('[data-nav="start"]')
+        open_level("words", "words", 26, ".ana")
+        letters("КАРТИНА")
+        page.wait_for_timeout(150)
+        shot(page, "41-phone-level-27")
+        m = page.evaluate(whole)
+        check("7-letter level fits the phone without scrolling", m["scroll"] <= 0 and m["inside"] and m["title"] and m["tile"] >= 48 and m["slot"] >= 28, str(m))
+        ctx.close()
+
+        print("H. difficulty buttons, replay and praise (tiny content)")
         ctx = browser.new_context(**phone, service_workers="block")
         page = new_page(ctx, with_sync=False)
         tiny = {"schema": 1, "version": "tiny", "title": "T", "modes": [{"id": "play", "title": "Ігри", "icon": "x"}],

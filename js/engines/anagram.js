@@ -12,6 +12,7 @@ const SIZES = [
   { cell: 24, tile: 48, slot: 40, picH: 54, emo: 36, txt: 16 },
 ];
 const MIN_WORD = 2;
+const OK_WIDTH = 88;
 
 export const anagram = {
   size: (level) => level.letters.length,
@@ -190,12 +191,15 @@ export const anagram = {
       const w = sel >= 0 ? words[sel] : null;
       const S = SIZES[size];
 
-      const n = Math.max(typed.length, 3);
-      const gap = n > 6 ? 4 : 6;
-      const slot = Math.max(30, Math.min(S.slot, Math.floor((width - 32 - 12 - 60 - gap * (n - 1)) / n)));
+      const count = base.length;
+      const need = w ? w.cs.length : 0;
+      const gap = count > 6 ? 4 : 6;
+      const slotH = Math.max(44, S.slot);
+      const slot = Math.max(18, Math.min(S.slot, Math.floor((width - 50 - OK_WIDTH - 8 - gap * (count - 1)) / count)));
+      const slotF = Math.round(Math.min(slotH * 0.56, slot * 0.82));
       const perRow = tiles.length <= 5 ? tiles.length : Math.ceil(tiles.length / 2);
-      const tile = Math.max(40, Math.min(S.tile, Math.floor((width - 32 - 10 * (perRow - 1)) / perRow)));
-      const css = { slot, gap, tile, mini: S.cell, 'pic-h': S.picH, 'pic-emo': S.emo, 'pic-txt': S.txt };
+      const tile = Math.max(40, Math.min(S.tile, Math.floor((width - 54 - 10 * (perRow - 1)) / perRow)));
+      const css = { slot, 'slot-h': slotH, 'slot-f': slotF, gap, tile, mini: S.cell, 'pic-h': S.picH, 'pic-emo': S.emo, 'pic-txt': S.txt };
       for (const [k, v] of Object.entries(css)) root.style.setProperty(`--${k}`, `${v}px`);
 
       const used = new Set(typed);
@@ -225,14 +229,23 @@ export const anagram = {
 
       const input = w
         ? h('div', { class: `ana-input${effect === 'shake' ? ' shake' : ''}` },
-          h('div', { class: 'ana-typed' }, typed.length
-            ? typed.map((id, k) => h('div', { class: 'slot typed', 'data-slot': k, onclick: () => unplace(k) }, byId.get(id).ch))
-            : h('span', { class: 'ana-ph' }, 'Натискайте букви, потім «ОК»')),
-          h('button', {
-            class: `ibtn back1${typed.length ? '' : ' ghost'}`,
-            'aria-label': 'Стерти останню букву',
-            onclick: () => unplace(typed.length - 1),
-          }, icon('erase')))
+          h('div', { class: 'ana-head' },
+            h('span', { class: 'ana-cap' }, 'Ваше слово'),
+            h('button', {
+              class: `ibtn back1${typed.length ? '' : ' ghost'}`,
+              'aria-label': 'Стерти останню букву',
+              onclick: () => unplace(typed.length - 1),
+            }, icon('erase'))),
+          h('div', { class: 'ana-row' },
+            h('div', { class: 'ana-typed' }, base.map((_, k) => {
+              const has = k < typed.length;
+              return h('div', {
+                class: `slot ${k < need ? 'need' : 'extra'}${has ? ' typed' : ''}`,
+                'data-slot': k,
+                onclick: has ? () => unplace(k) : null,
+              }, has ? byId.get(typed[k]).ch : '');
+            })),
+            h('button', { class: `btn ok${typed.length >= MIN_WORD ? '' : ' idle'}`, 'data-act': 'ok', onclick: submit }, icon('check'), h('span', null, 'ОК'))))
         : null;
 
       root.replaceChildren(
@@ -240,15 +253,16 @@ export const anagram = {
           h('div', { class: 'ana-top' }, grid, bonusLine),
           prompt,
           input,
-          h('div', { class: 'tiles', style: { maxWidth: `${perRow * (tile + 10) + 24}px` } }, tiles.map((t) => h('button', {
-            class: `ltile${used.has(t.id) ? ' used' : ''}`,
-            'data-ch': t.ch,
-            onclick: () => place(t),
-          }, t.ch)))),
+          h('div', { class: 'tiles' },
+            h('span', { class: 'ana-cap' }, 'Букви'),
+            h('div', { class: 'tiles-row', style: { maxWidth: `${perRow * (tile + 10)}px` } }, tiles.map((t) => h('button', {
+              class: `ltile${used.has(t.id) ? ' used' : ''}`,
+              'data-ch': t.ch,
+              onclick: () => place(t),
+            }, t.ch))))),
         h('div', { class: 'actions' },
           actionBtn('hint', picAlways ? 'Відкрити букву' : 'Підказка', hint, 'hint'),
-          actionBtn('shuffle', 'Перемішати', () => { if (!busy) { shuffle(tiles); fx.sfx('tap'); draw(); } }),
-          actionBtn('check', 'ОК', submit, `ok${typed.length >= MIN_WORD ? '' : ' idle'}`)),
+          actionBtn('shuffle', 'Перемішати', () => { if (!busy) { shuffle(tiles); fx.sfx('tap'); draw(); } })),
       );
       fit(effect);
     }

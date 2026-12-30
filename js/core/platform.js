@@ -39,31 +39,38 @@ function audio() {
 }
 
 const FX = {
-  tap: [[540, 0, 0.05, 'sine']],
-  flip: [[420, 0, 0.05, 'sine']],
-  ok: [[660, 0, 0.11, 'sine'], [880, 0.11, 0.18, 'sine']],
-  bad: [[220, 0, 0.2, 'triangle']],
-  win: [[523, 0, 0.13, 'sine'], [659, 0.13, 0.13, 'sine'], [784, 0.26, 0.13, 'sine'], [1047, 0.39, 0.32, 'sine']],
+  tap: [[520, 0, 0.06]],
+  flip: [[440, 0, 0.06]],
+  ok: [[587, 0, 0.14], [784, 0.12, 0.26]],
+  bad: [[330, 0, 0.16], [262, 0.14, 0.26]],
+  win: [[523, 0, 0.16], [659, 0.13, 0.16], [784, 0.26, 0.16], [1047, 0.39, 0.4]],
 };
+const FX_PEAK = 0.12;
+const FX_LEAD = 0.03;
+
+export function scheduleFx(c, name) {
+  for (const [freq, start, dur] of FX[name] || []) {
+    const osc = c.createOscillator();
+    const gain = c.createGain();
+    const t0 = c.currentTime + FX_LEAD + start;
+    const attack = Math.min(0.03, dur / 3);
+    const decay = dur - attack;
+    osc.type = 'sine';
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0, t0);
+    gain.gain.linearRampToValueAtTime(FX_PEAK * Math.min(1, Math.sqrt(600 / freq)), t0 + attack);
+    gain.gain.setTargetAtTime(0, t0 + attack, decay / 4);
+    osc.connect(gain).connect(c.destination);
+    osc.start(t0);
+    osc.stop(t0 + attack + decay * 2.5);
+  }
+}
 
 export function sfx(name) {
   if (!soundOn) return;
   try {
     const c = audio();
-    if (!c) return;
-    for (const [freq, start, dur, type] of FX[name] || []) {
-      const osc = c.createOscillator();
-      const gain = c.createGain();
-      const t0 = c.currentTime + start;
-      osc.type = type;
-      osc.frequency.value = freq;
-      gain.gain.setValueAtTime(0.0001, t0);
-      gain.gain.exponentialRampToValueAtTime(0.16, t0 + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-      osc.connect(gain).connect(c.destination);
-      osc.start(t0);
-      osc.stop(t0 + dur + 0.03);
-    }
+    if (c) scheduleFx(c, name);
   } catch {  }
 }
 

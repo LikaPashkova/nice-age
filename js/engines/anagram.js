@@ -111,7 +111,7 @@ export const anagram = {
         fx.vibrate(40);
         celebrate(bonusIcon, `Бонусне слово: ${entered}`, '+1');
         draw();
-        later(() => fx.speak(entered.toLowerCase(), lang), 300);
+        later(() => fx.speak(entered.toLowerCase(), lang), 900);
         return;
       }
 
@@ -136,7 +136,7 @@ export const anagram = {
       fx.sfx('ok');
       fx.vibrate(25);
       draw();
-      later(() => fx.speak(hit.text.toLowerCase(), lang), 250);
+      later(() => fx.speak(hit.text.toLowerCase(), lang), 450);
       later(() => {
         const next = firstOpen();
         if (next < 0) {

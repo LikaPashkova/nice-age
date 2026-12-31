@@ -273,6 +273,7 @@ button {
   color: #fff;
 }
 .btn.ok .ico { font-size: 26px; }
+.btn.ok.tight { width: 64px; font-size: 24px; }
 .btn.ok.idle { opacity: 0.45; }
 
 .ana-tip { flex: none; min-height: 44px; display: grid; place-items: center; padding: 6px 16px; font-size: 19px; font-weight: 600; color: var(--muted); text-align: center; }

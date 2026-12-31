@@ -24,7 +24,7 @@ export const isSoundOn = () => soundOn;
 export function setSound(on) {
   soundOn = !!on;
   if (!soundOn && hasWindow && 'speechSynthesis' in window) {
-    try { speechSynthesis.cancel(); } catch {  }
+    try { if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel(); } catch {  }
   }
 }
 

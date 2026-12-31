@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "2026-12-30.1",
+  "version": "2026-12-31.1",
   "title": "Розминка",
   "bonus": { "name": "Зірочки", "icon": "⭐" },
   "modes": [
@@ -26,7 +26,7 @@
       "icon": "🃏",
       "about": "Знайдіть однакові картки",
       "enabled": true,
-      "packs": ["packs/pairs-easy.json", "packs/pairs-mid.json", "packs/pairs-hard.json"]
+      "packs": ["packs/pairs-easy.json", "packs/pairs-mid.json", "packs/pairs-hard.json", "packs/pairs-genius.json"]
     }
   ]
 }

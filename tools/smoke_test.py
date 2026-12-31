@@ -155,8 +155,8 @@ def main():
         page.wait_for_selector('[data-activity="words"]')
         tap(page, '[data-activity="words"]')
         page.wait_for_selector('[data-nav="start"]')
-        check("activity screen has the start button and one button per difficulty, no level list",
-              tiers() == [["easy", "4–5 букв"], ["mid", "5–6 букв"], ["hard", "6–7 букв"]] and page.locator(".lvl").count() == 0, str(tiers()))
+        check("activity screen has the start button and four difficulty buttons, no level list",
+              tiers() == [["easy", "4–5 букв"], ["mid", "5–6 букв"], ["hard", "6–7 букв"], ["genius", "8–9 букв"]] and page.locator(".lvl").count() == 0, str(tiers()))
         check("nothing is marked as finished at the start", page.locator(".tier.all-done").count() == 0)
         shot(page, "02-levels")
 
@@ -339,8 +339,8 @@ def main():
         tap(page, '[data-mode="play"]')
         tap(page, '[data-activity="pairs"]')
         page.wait_for_selector('[data-nav="start"]')
-        check("memory game shows its three difficulties with card counts",
-              tiers() == [["easy", "6–10 карток"], ["mid", "12–16 карток"], ["hard", "20–24 картки"]], str(tiers()))
+        check("memory game shows its four difficulties with card counts",
+              tiers() == [["easy", "6–10 карток"], ["mid", "12–16 карток"], ["hard", "20–24 картки"], ["genius", "28–30 карток"]], str(tiers()))
         shot(page, "10-pairs-levels")
         tap(page, '[data-nav="start"]')
         page.wait_for_selector(".mem")
@@ -392,7 +392,7 @@ def main():
         shot(page, "13-pairs-letters")
         tap(page, '[data-nav="back"]')
         page.wait_for_selector('[data-nav="start"]')
-        open_level("pairs", "m-hard", 49, ".mem")
+        open_level("pairs", "m-hard", 99, ".mem")
         tap(page, ".btn.act.hint", 500)
         shot(page, "14-pairs-hard-24")
         ok24 = page.evaluate("""() => { const a = document.querySelector('.actions').getBoundingClientRect();
@@ -527,7 +527,7 @@ def main():
         check("activity with an unknown engine is hidden", page.locator("[data-activity]").count() == 1)
         tap(page, '[data-activity="pairs"]')
         page.wait_for_selector('[data-nav="start"]')
-        check("pack that failed to load is skipped", [t[0] for t in tiers()] == ["easy", "mid"], str(tiers()))
+        check("pack that failed to load is skipped", [t[0] for t in tiers()] == ["easy", "mid", "genius"], str(tiers()))
         ctx.close()
 
         print("E. small screen 360x640")
@@ -555,6 +555,16 @@ def main():
         ok = page.evaluate("""() => { const t = document.querySelector('.ana-top');
             return t.scrollHeight <= t.clientHeight + 1 && [...document.querySelectorAll('.slot')].every(x => x.getBoundingClientRect().width >= 24); }""")
         check("word list needs no scrolling on a small screen", ok)
+        tap(page, '[data-nav="back"]')
+        page.wait_for_selector('[data-nav="start"]')
+        open_level("words", "words", 42, ".ana")
+        letters("ВИШИВАНКА")
+        page.wait_for_timeout(150)
+        shot(page, "26-small-level-9-letters")
+        ok = page.evaluate("""() => { const a = document.querySelector('.actions').getBoundingClientRect(); const t = document.querySelector('.ana-top');
+            const els = [...document.querySelectorAll('.ltile, .ana-input, .slot, [data-act="ok"], .chip')].map(x => x.getBoundingClientRect());
+            return a.bottom <= innerHeight + 1 && t.scrollHeight <= t.clientHeight + 1 && els.every(r => r.left >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= a.top + 1); }""")
+        check("9-letter level fits a small screen", ok and typed() == "ВИШИВАНКА", typed())
         tap(page, '[data-nav="home"]')
         tap(page, '[data-mode="play"]')
         tap(page, '[data-activity="pairs"]')
@@ -565,6 +575,14 @@ def main():
         ok = page.evaluate("""() => { const a = document.querySelector('.actions').getBoundingClientRect();
             return [...document.querySelectorAll('.card')].every(c => { const r = c.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= a.top + 1 && r.top >= 50; }); }""")
         check("24 cards fit a small screen", ok)
+        tap(page, '[data-nav="back"]')
+        page.wait_for_selector('[data-nav="start"]')
+        open_level("pairs", "m-genius", 99, ".mem")
+        tap(page, ".btn.act.hint", 500)
+        shot(page, "25-small-pairs-30")
+        ok = page.evaluate("""() => { const a = document.querySelector('.actions').getBoundingClientRect(); const cards = [...document.querySelectorAll('.card')].map(c => c.getBoundingClientRect());
+            return cards.length === 30 && cards.every(r => r.width >= 48 && r.left >= 0 && r.right <= innerWidth && r.bottom <= a.top + 1 && r.top >= 50); }""")
+        check("30 cards of the top difficulty fit a small screen", ok)
         tap(page, '[data-nav="back"]')
         page.wait_for_selector('[data-nav="start"]')
         tap(page, '[data-tier="easy"]')
@@ -636,9 +654,59 @@ def main():
         shot(page, "41-phone-level-27")
         m = page.evaluate(whole)
         check("7-letter level fits the phone without scrolling", m["scroll"] <= 0 and m["inside"] and m["title"] and m["tile"] >= 48 and m["slot"] >= 28, str(m))
+        tap(page, '[data-nav="back"]')
+        page.wait_for_selector('[data-nav="start"]')
+        shot(page, "42-phone-levels")
+        ok = page.evaluate("""() => { const s = document.querySelector('.screen');
+            return document.querySelectorAll('.tier').length === 4 && s.scrollHeight <= s.clientHeight + 1 && [...document.querySelectorAll('.btn.start, .tier')].every(b => b.getBoundingClientRect().bottom <= innerHeight); }""")
+        check("four difficulty buttons fit the phone without scrolling", ok)
+        tap(page, '[data-tier="genius"]')
+        page.wait_for_selector(".ana")
+        check("the top difficulty opens an 8-letter level", title() == "Геніальний 1" and page.locator(".ltile").count() == 8, title())
+        tap(page, '[data-nav="back"]')
+        page.wait_for_selector('[data-nav="start"]')
+        open_level("words", "words", 42, ".ana")
+        letters("ВИШИВАНКА")
+        page.wait_for_timeout(150)
+        shot(page, "43-phone-level-9-letters")
+        m = page.evaluate(whole)
+        font = page.evaluate("() => parseFloat(getComputedStyle(document.querySelector('.slot')).fontSize)")
+        check("9-letter level fits the phone, letters in the word stay readable", m["scroll"] <= 0 and m["inside"] and m["title"] and m["tile"] >= 48 and m["slot"] >= 24 and font >= 20, f"{m} font {font}")
+        tap(page, '[data-nav="home"]')
+        tap(page, '[data-mode="play"]')
+        tap(page, '[data-activity="pairs"]')
+        page.wait_for_selector('[data-nav="start"]')
+        open_level("pairs", "m-genius", 99, ".mem")
+        tap(page, ".btn.act.hint", 500)
+        shot(page, "44-phone-pairs-30")
+        cards = page.evaluate("""() => { const a = document.querySelector('.actions').getBoundingClientRect(); const c = [...document.querySelectorAll('.card')].map(x => x.getBoundingClientRect());
+            return { n: c.length, cell: Math.round(c[0].width), fits: c.every(r => r.left >= 0 && r.right <= innerWidth && r.bottom <= a.top + 1 && r.top >= 60),
+                faces: new Set([...document.querySelectorAll('.card .front')].map(x => x.textContent)).size }; }""")
+        check("30 cards of the top difficulty fit the phone at 64 px or more", cards["n"] == 30 and cards["faces"] == 15 and cards["fits"] and cards["cell"] >= 64, str(cards))
         ctx.close()
 
-        print("H. difficulty buttons, replay and praise (tiny content)")
+        print("H. word voice")
+        fake_voice = """Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: {
+            getVoices: () => [{ lang: 'uk-UA', name: 'test' }], speak: () => { window.__spoken = (window.__spoken || 0) + 1; },
+            cancel() {}, addEventListener() {}, speaking: false, pending: false } });
+            window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };"""
+        say = "async () => { const fx = await import('/js/core/platform.js'); return [fx.speak('кіт', 'uk-UA'), window.__spoken || 0]; }"
+        ctx = browser.new_context(**phone, service_workers="block")
+        page = new_page(ctx, with_sync=False)
+        page.add_init_script(fake_voice)
+        page.goto(BASE)
+        page.wait_for_selector('[data-mode="train"]')
+        check("a phone reads the word aloud", page.evaluate(say) == [True, 1])
+        ctx.close()
+        ctx = browser.new_context(viewport={"width": 1280, "height": 800}, locale="uk-UA", service_workers="block")
+        page = new_page(ctx, with_sync=False)
+        page.add_init_script(fake_voice)
+        page.goto(BASE)
+        page.wait_for_selector('[data-mode="train"]')
+        check("a computer reads the word aloud", page.evaluate(say) == [True, 1])
+        ctx.close()
+
+        print("I. difficulty buttons, replay and praise (tiny content)")
         ctx = browser.new_context(**phone, service_workers="block")
         page = new_page(ctx, with_sync=False)
         tiny = {"schema": 1, "version": "tiny", "title": "T", "modes": [{"id": "play", "title": "Ігри", "icon": "x"}],

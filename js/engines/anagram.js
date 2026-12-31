@@ -13,6 +13,7 @@ const SIZES = [
 ];
 const MIN_WORD = 2;
 const OK_WIDTH = 88;
+const OK_WIDTH_TIGHT = 64;
 
 export const anagram = {
   size: (level) => level.letters.length,
@@ -193,9 +194,10 @@ export const anagram = {
 
       const count = base.length;
       const need = w ? w.cs.length : 0;
-      const gap = count > 6 ? 4 : 6;
+      const tight = count > 8;
+      const gap = tight ? 3 : count > 6 ? 4 : 6;
       const slotH = Math.max(44, S.slot);
-      const slot = Math.max(18, Math.min(S.slot, Math.floor((width - 50 - OK_WIDTH - 8 - gap * (count - 1)) / count)));
+      const slot = Math.max(18, Math.min(S.slot, Math.floor((width - 50 - (tight ? OK_WIDTH_TIGHT : OK_WIDTH) - 8 - gap * (count - 1)) / count)));
       const slotF = Math.round(Math.min(slotH * 0.56, slot * 0.82));
       const perRow = tiles.length <= 5 ? tiles.length : Math.ceil(tiles.length / 2);
       const tile = Math.max(40, Math.min(S.tile, Math.floor((width - 54 - 10 * (perRow - 1)) / perRow)));
@@ -245,7 +247,7 @@ export const anagram = {
                 onclick: has ? () => unplace(k) : null,
               }, has ? byId.get(typed[k]).ch : '');
             })),
-            h('button', { class: `btn ok${typed.length >= MIN_WORD ? '' : ' idle'}`, 'data-act': 'ok', onclick: submit }, icon('check'), h('span', null, 'ОК'))))
+            h('button', { class: `btn ok${tight ? ' tight' : ''}${typed.length >= MIN_WORD ? '' : ' idle'}`, 'data-act': 'ok', onclick: submit }, tight ? null : icon('check'), h('span', null, 'ОК'))))
         : null;
 
       root.replaceChildren(

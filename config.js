@@ -1,5 +1,5 @@
 export default {
-  appVersion: '0.2.1',
+  appVersion: '0.3.0',
   profileId: 'mama-idrfdeae70',
   supabaseUrl: 'https://sucyrsbmlhjbtzktvvop.supabase.co',
   supabaseKey: 'sb_publishable_PFe8lZImDfC0qbkM0W06GQ_tbHGBvx9',

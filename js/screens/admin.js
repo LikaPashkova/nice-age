@@ -32,7 +32,9 @@ function describe(e) {
 }
 
 export function screenAdmin(api) {
-  const { bar, cfg, log, syncState, pendingCount, push, restore, fx, db } = api;
+  const { bar, cfg, log, syncState, pendingCount, push, pull, leave, access, fx, db } = api;
+  const PROFILE = { mama: 'мама', family: 'родина (перегляд)', test: 'тест' };
+  const profileText = access.key ? PROFILE[access.label] || 'підключено' : 'не підключено';
   const content = api.content();
   const t = log.progress.totals;
 
@@ -40,7 +42,7 @@ export function screenAdmin(api) {
 
   const syncBox = h('div');
   const drawSync = () => syncBox.replaceChildren(kv([
-    ['Синхронізація', syncState.enabled ? 'увімкнено' : 'вимкнено (config.js)'],
+    ['Синхронізація', syncState.enabled ? 'увімкнено' : 'вимкнено'],
     ['Очікують відправки', pendingCount()],
     ['Останній успіх', fmtTime(syncState.lastOk)],
     ['Остання помилка', syncState.lastError || '—'],
@@ -66,8 +68,25 @@ export function screenAdmin(api) {
     },
   }, 'Почати прогрес заново');
 
+  let leaveArmed = false;
+  const leaveBtn = access.key ? h('button', {
+    class: 'btn small danger',
+    'data-act': 'leave',
+    onclick: async () => {
+      if (!leaveArmed) {
+        leaveArmed = true;
+        leaveBtn.textContent = 'Натисніть ще раз';
+        setTimeout(() => { leaveArmed = false; leaveBtn.textContent = 'Відключити профіль'; }, 4000);
+        return;
+      }
+      await leave();
+      toast('Профіль відключено');
+      api.rerender();
+    },
+  }, 'Відключити профіль') : null;
+
   async function exportJson() {
-    const data = JSON.stringify({ exported_at: new Date().toISOString(), profile_id: cfg.profileId, device_id: log.deviceId, events: log.events }, null, 2);
+    const data = JSON.stringify({ exported_at: new Date().toISOString(), profile: profileText, device_id: log.deviceId, events: log.events }, null, 2);
     const name = `nice-age-${new Date().toISOString().slice(0, 10)}.json`;
     try {
       const file = new File([data], name, { type: 'application/json' });
@@ -92,7 +111,7 @@ export function screenAdmin(api) {
         ['Версія застосунку', cfg.appVersion],
         ['Версія контенту', content.version || '—'],
         ['Контент отримано', fmtTime(content.fetchedAt)],
-        ['Профіль', cfg.profileId],
+        ['Профіль', profileText],
         ['Пристрій', log.deviceId.slice(0, 8)],
         ['Встановлено як застосунок', fx.isStandalone() ? 'так' : 'ні (відкрито в браузері)'],
         ['Локальне сховище', db.isPersistent() ? 'IndexedDB' : 'лише пам\'ять (!)'],
@@ -107,17 +126,12 @@ export function screenAdmin(api) {
         h('button', {
           class: 'btn small',
           onclick: async () => {
-            try {
-              const n = await restore();
-              toast(`Отримано з хмари: ${n}`);
-              api.rerender();
-            } catch (err) {
-              syncState.lastError = String(err.message || err);
-              drawSync();
-              toast('Не вдалося отримати');
-            }
+            const n = await pull();
+            toast(syncState.lastError ? 'Не вдалося отримати' : `Отримано з хмари: ${n}`);
+            api.rerender();
           },
-        }, 'Отримати з хмари')),
+        }, 'Отримати з хмари'),
+        leaveBtn),
 
       h('h3', null, 'Підсумок'),
       kv([

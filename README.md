@@ -32,11 +32,26 @@ tools/                content checker, word finder, level builder, dictionary bu
 ## Deploy
 
 1. Supabase: run `supabase/schema.sql` in the SQL editor. It is idempotent.
-2. `config.js`: set `profileId`, `supabaseUrl`, `supabaseKey` (publishable key only, never the database password).
+2. `config.js`: set `supabaseUrl` and `supabaseKey` (publishable key only, never the database password).
+   There is no profile in the config: without a link the site plays locally and talks to no server.
 3. Upload the repository to any static hosting with HTTPS. `index.html` must be at the root.
 4. Phone, once: open the URL in Chrome, install to the home screen, launch once while online.
 
 Content, code and `config.js` are picked up on the next online launch. Offline the last loaded version is used.
+
+## Profiles and links
+
+A device joins a profile through a link that ends with `#k=<key>`. The key is checked, kept on
+the device and removed from the address. Keys live in the table `access_keys`:
+
+- `role` `owner`: the device sends its events to the profile and reads the others.
+- `role` `family`: the device reads the profile; whatever is done on it stays on it.
+- `device_id`: when set, the key works on that device only.
+- `auto`: the device named in `device_id` gets the key by itself at its next start, no link needed.
+  The flag is cleared when that device sends its first events.
+
+A device that joins for the first time as an owner moves its own history to the profile.
+The hidden screen shows the profile and disconnects it in two taps. Never commit a key.
 
 ## Content
 

@@ -1,14 +1,19 @@
 import cfg from '../../config.js';
 import * as db from './db.js';
-import { log, mergeRemote, pendingEvents } from './log.js';
+import { access, saveAccess, clearAccess, canWrite } from './access.js';
+import { log, mergeRemote, pendingEvents, replaceEvents, resendOwn } from './log.js';
+
+const configured = !!(cfg.supabaseUrl && cfg.supabaseKey);
 
 export const syncState = {
-  enabled: !!(cfg.supabaseUrl && cfg.supabaseKey),
+  enabled: false,
   busy: false,
   lastOk: null,
   lastError: null,
-  restored: false,
+  cursor: 0,
 };
+
+const refresh = () => { syncState.enabled = configured && !!access.key; };
 
 const subs = new Set();
 export function onSync(fn) {
@@ -39,9 +44,10 @@ async function rpc(fn, body, { keepalive = false, timeout = 15000 } = {}) {
   }
 }
 
+const who = () => ({ p_key: access.key, p_device: log.deviceId });
+
 const toRow = (e) => ({
   id: e.id,
-  device_id: e.device_id,
   session_id: e.session_id,
   seq: e.seq,
   ts: e.ts,
@@ -54,7 +60,6 @@ const toRow = (e) => ({
 const fromRow = (r) => ({
   id: r.id,
   v: 1,
-  profile_id: r.profile_id,
   device_id: r.device_id,
   session_id: r.session_id,
   seq: Number(r.seq) || 0,
@@ -67,7 +72,7 @@ const fromRow = (r) => ({
 });
 
 export async function push({ keepalive = false } = {}) {
-  if (!syncState.enabled || syncState.busy) return;
+  if (!syncState.enabled || !canWrite() || syncState.busy) return;
   if (navigator.onLine === false) return;
   syncState.busy = true;
   emit();
@@ -75,7 +80,7 @@ export async function push({ keepalive = false } = {}) {
     for (;;) {
       const batch = pendingEvents().slice(0, keepalive ? 50 : 200);
       if (!batch.length) break;
-      await rpc('log_events', { p_profile: cfg.profileId, p_events: batch.map(toRow) }, { keepalive });
+      await rpc('push_events', { ...who(), p_events: batch.map(toRow) }, { keepalive });
       batch.forEach((e) => { e.synced = 1; });
       await db.putEvents(batch);
       if (keepalive) break;
@@ -91,20 +96,85 @@ export async function push({ keepalive = false } = {}) {
   }
 }
 
-export async function restore() {
-  if (!syncState.enabled) return 0;
-  let offset = 0;
-  let added = 0;
+async function fetchAfter(after, each) {
+  let cursor = after;
   for (;;) {
-    const rows = await rpc('get_events', { p_profile: cfg.profileId, p_limit: 1000, p_offset: offset });
+    const rows = await rpc('pull_events', { ...who(), p_after: cursor, p_limit: 1000 });
     if (!Array.isArray(rows) || !rows.length) break;
-    added += await mergeRemote(rows.map(fromRow));
-    offset += rows.length;
+    cursor = rows.reduce((m, r) => Math.max(m, Number(r.n) || 0), cursor);
+    await each(rows.map(fromRow));
+    if (rows.length < 1000) break;
   }
-  syncState.restored = true;
-  await db.setMeta('restored', true);
+  return cursor;
+}
+
+async function setCursor(n) {
+  syncState.cursor = n;
+  await db.setMeta('cursor', n);
+}
+
+let pulling = null;
+export function pull() {
+  if (!syncState.enabled) return Promise.resolve(0);
+  if (pulling) return pulling;
+  pulling = (async () => {
+    let added = 0;
+    try {
+      const cursor = await fetchAfter(syncState.cursor, async (rows) => { added += await mergeRemote(rows); });
+      await setCursor(cursor);
+      syncState.lastError = null;
+    } catch (err) {
+      syncState.lastError = String((err && err.message) || err);
+    } finally {
+      pulling = null;
+      emit();
+    }
+    return added;
+  })();
+  return pulling;
+}
+
+export async function join(key) {
+  if (!configured) throw new Error('sync is off');
+  const info = await rpc('join_profile', { p_key: key, p_device: log.deviceId });
+  const first = !access.key;
+  const same = access.key === key;
+  saveAccess({ key, role: info.role, label: info.label || '' });
+  refresh();
+  if (same) {
+    await pull();
+    return info;
+  }
+  await setCursor(0);
+  if (first && canWrite()) {
+    await resendOwn();
+    await push();
+  }
+  const all = [];
+  const cursor = await fetchAfter(0, async (rows) => { all.push(...rows); });
+  await replaceEvents(all, first && canWrite());
+  await setCursor(cursor);
   emit();
-  return added;
+  return info;
+}
+
+export async function claim() {
+  if (!configured || access.key) return false;
+  try {
+    const found = await rpc('claim_profile', { p_device: log.deviceId });
+    if (!found || !found.key) return false;
+    await join(found.key);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function leave() {
+  clearAccess();
+  refresh();
+  await setCursor(0);
+  emit();
 }
 
 let timer = null;
@@ -116,8 +186,9 @@ export function scheduleSync(ms = 4000) {
 
 export async function initSync() {
   syncState.lastOk = (await db.getMeta('lastSyncOk')) || null;
-  syncState.restored = !!(await db.getMeta('restored'));
-  if (!syncState.enabled) return;
+  syncState.cursor = Number(await db.getMeta('cursor')) || 0;
+  refresh();
+  if (!configured) return;
   window.addEventListener('online', () => push());
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') push({ keepalive: true });

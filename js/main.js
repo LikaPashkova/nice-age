@@ -1,10 +1,11 @@
 import cfg from '../config.js';
-import { h, icon } from './core/ui.js';
+import { h, icon, toast } from './core/ui.js';
 import * as db from './core/db.js';
 import { initLog, log, logEvent } from './core/log.js';
 import { loadContent } from './core/content.js';
 import { loadDict } from './core/dict.js';
-import { initSync, push, restore, scheduleSync, syncState, pendingCount } from './core/sync.js';
+import { initSync, push, pull, join, claim, leave, scheduleSync, syncState, pendingCount } from './core/sync.js';
+import { access, initAccess, takeLinkKey } from './core/access.js';
 import * as fx from './core/platform.js';
 import { levelKey, bonusBalance, localDay } from './core/progress.js';
 import { TIER_COUNT, tiersOf, tierDone, pick, locate, after, firstOpen, leastPlayed, sizeLabel } from './core/tiers.js';
@@ -165,7 +166,7 @@ function screenHome() {
         go({ name: 'admin' });
       }
     },
-  }, `версія ${cfg.appVersion}${content.version ? ` · ${content.version}` : ''}`);
+  }, `версія ${cfg.appVersion}${content.version ? ` · ${content.version}` : ''}${roleNote()}`);
 
   return [
     bar({ title: content.title, back: false, home: false }),
@@ -341,7 +342,7 @@ const SCREENS = {
   levels: screenLevels,
   game: screenGame,
   admin: () => screenAdmin({
-    bar, cfg, log, logEvent, syncState, pendingCount, push, restore, fx, db,
+    bar, cfg, log, logEvent, syncState, pendingCount, push, pull, leave, access, fx, db,
     content: () => content,
     rerender: () => { applySettings(); render(); },
   }),
@@ -416,6 +417,30 @@ function onVisibility() {
   log.sessionId = fx.uuid();
   logEvent('app_open', { ...envInfo(), resumed: true, away_min: Math.round(away / 60000) });
   scheduleSync(1500);
+  pull().then(afterPull);
+}
+
+function roleNote() {
+  if (access.role === 'family') return ' · перегляд';
+  return access.label === 'test' ? ' · тест' : '';
+}
+
+function afterPull(added) {
+  if (!(added > 0)) return;
+  applySettings();
+  if (top().name !== 'game') render();
+}
+
+async function connect(key) {
+  try {
+    await join(key);
+    applySettings();
+    if (top().name !== 'game') render();
+    toast('Профіль підключено');
+  } catch (err) {
+    const text = String((err && err.message) || err);
+    toast(/unknown key|wrong device/.test(text) ? 'Це посилання тут не підходить' : 'Немає зв’язку. Відкрийте посилання ще раз');
+  }
 }
 
 let errorCount = 0;
@@ -428,6 +453,9 @@ const applySettings = () => fx.setSound(log.progress.settings.sound !== false);
 
 async function boot() {
   await initLog();
+  const hadHistory = log.events.length > 0;
+  await initAccess();
+  const linkKey = takeLinkKey();
   applySettings();
   document.addEventListener('visibilitychange', onVisibility);
   await initSync();
@@ -435,17 +463,13 @@ async function boot() {
   window.addEventListener('error', (ev) => reportError(ev.message, { src: String(ev.filename || '').split('/').pop(), line: ev.lineno }));
   window.addEventListener('unhandledrejection', (ev) => reportError((ev.reason && ev.reason.message) || ev.reason));
 
-  if (syncState.enabled && !log.events.length && !syncState.restored) {
-    const job = restore().catch((err) => { syncState.lastError = String(err.message || err); return 0; });
+  let pulled = false;
+  if (!linkKey && syncState.enabled && !log.events.length) {
+    const job = pull();
     const added = await Promise.race([job, new Promise((r) => setTimeout(() => r(-1), 5000))]);
-    if (added === -1) {
-      job.then((n) => {
-        if (n <= 0) return;
-        applySettings();
-        if (top().name !== 'game') render();
-      });
-    }
+    if (added === -1) job.then(afterPull);
     applySettings();
+    pulled = true;
   }
 
   try {
@@ -477,6 +501,9 @@ async function boot() {
 
   render();
   scheduleSync(1500);
+  if (linkKey) connect(linkKey);
+  else if (!access.key && hadHistory) claim().then((ok) => afterPull(ok ? 1 : 0));
+  else if (!pulled) pull().then(afterPull);
   fx.persistStorage();
   registerServiceWorker();
 }

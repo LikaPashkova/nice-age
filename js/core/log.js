@@ -2,6 +2,7 @@ import cfg from '../../config.js';
 import * as db from './db.js';
 import { applyEvent, emptyProgress } from './progress.js';
 import { uuid, lsGet, lsSet } from './platform.js';
+import { access } from './access.js';
 
 export const EVENT_SCHEMA = 1;
 
@@ -40,7 +41,6 @@ export function logEvent(type, payload = {}) {
   const e = {
     id: uuid(),
     v: EVENT_SCHEMA,
-    profile_id: cfg.profileId,
     device_id: log.deviceId,
     session_id: log.sessionId,
     seq: ++log.seq,
@@ -51,6 +51,7 @@ export function logEvent(type, payload = {}) {
     payload,
     synced: 0,
   };
+  if (access.role === 'family') e.local = 1;
   log.events.push(e);
   applyEvent(log.progress, e);
   db.putEvents([e]);
@@ -71,4 +72,19 @@ export async function mergeRemote(rows) {
   return add.length;
 }
 
-export const pendingEvents = () => log.events.filter((e) => !e.synced);
+export async function replaceEvents(rows, keepOwn) {
+  const have = new Set(rows.map((r) => r.id));
+  const kept = keepOwn ? log.events.filter((e) => e.device_id === log.deviceId && !have.has(e.id)) : [];
+  log.events = rows.concat(kept).sort(byTime);
+  await db.replaceEvents(log.events);
+  refold();
+  log.seq = log.events.reduce((m, e) => (e.device_id === log.deviceId && e.seq > m ? e.seq : m), log.seq);
+}
+
+export async function resendOwn() {
+  const own = log.events.filter((e) => e.device_id === log.deviceId && !e.local);
+  own.forEach((e) => { e.synced = 0; });
+  await db.putEvents(own);
+}
+
+export const pendingEvents = () => log.events.filter((e) => !e.synced && !e.local);

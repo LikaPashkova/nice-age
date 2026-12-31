@@ -16,6 +16,15 @@ BASE = f"http://127.0.0.1:{APP_PORT}/"
 
 CLOUD = {}
 API_CALLS = []
+COUNTER = {"n": 0}
+CLAIMS = {}
+KEYS = {
+    "key-mama-1": ("p-mama", "owner", "mama", None),
+    "key-family-1": ("p-mama", "family", "family", None),
+    "key-test-1": ("p-test", "owner", "test", None),
+    "key-bound-1": ("p-mama", "owner", "mama", "another-device"),
+}
+SEED = "try { if (!localStorage.getItem('nice-age.access')) localStorage.setItem('nice-age.access', JSON.stringify({ key: 'key-mama-1', role: 'owner', label: 'mama' })); } catch (e) {}"
 SYNC = {"on": True}
 
 class Static(SimpleHTTPRequestHandler):
@@ -55,19 +64,31 @@ class Api(BaseHTTPRequestHandler):
         API_CALLS.append((fn, self.headers.get("apikey"), self.headers.get("Authorization")))
         if not self.headers.get("apikey"):
             out, code = {"message": "no api key"}, 401
-        elif body.get("p_profile") != "mama-test":
-            out, code = {"message": "unknown profile"}, 400
-        elif fn == "log_events":
+        elif fn == "claim_profile":
+            key = CLAIMS.get(body.get("p_device"))
+            out, code = ({"key": key, "role": KEYS[key][1], "label": KEYS[key][2]} if key else None), 200
+        elif body.get("p_key") not in KEYS:
+            out, code = {"message": "unknown key"}, 400
+        elif KEYS[body["p_key"]][3] and KEYS[body["p_key"]][3] != body.get("p_device"):
+            out, code = {"message": "wrong device"}, 400
+        elif fn == "join_profile":
+            out, code = {"role": KEYS[body["p_key"]][1], "label": KEYS[body["p_key"]][2]}, 200
+        elif fn == "push_events" and KEYS[body["p_key"]][1] != "owner":
+            out, code = {"message": "read only"}, 400
+        elif fn == "push_events":
+            profile, role = KEYS[body["p_key"]][:2]
             n = 0
             for e in body["p_events"]:
-                if e["id"] not in CLOUD:
-                    CLOUD[e["id"]] = {**e, "profile_id": body["p_profile"]}
+                old = CLOUD.get(e["id"])
+                if old is None or (old["device_id"] == body["p_device"] and old["profile_id"] != profile):
+                    COUNTER["n"] += 1
+                    CLOUD[e["id"]] = {**e, "device_id": body["p_device"], "profile_id": profile, "role": role, "n": COUNTER["n"]}
                     n += 1
             out, code = n, 200
-        elif fn == "get_events":
-            rows = sorted(CLOUD.values(), key=lambda r: (r["ts"], r["seq"]))
-            off, lim = body.get("p_offset", 0), min(body.get("p_limit", 1000), 1000)
-            out, code = [{**r, "ts": r["ts"].replace("Z", "+00:00")} for r in rows[off:off + lim]], 200
+        elif fn == "pull_events":
+            profile = KEYS[body["p_key"]][0]
+            rows = sorted((r for r in CLOUD.values() if r["profile_id"] == profile and r["n"] > body.get("p_after", 0)), key=lambda r: r["n"])
+            out, code = [{**r, "ts": r["ts"].replace("Z", "+00:00")} for r in rows[:min(body.get("p_limit", 1000), 1000)]], 200
         else:
             out, code = {"message": "not found"}, 404
         data = json.dumps(out).encode()
@@ -84,13 +105,13 @@ def serve(handler, port):
     return srv
 
 CONFIG = f"""export default {{
-  appVersion: '0.1.0-test', profileId: 'mama-test',
+  appVersion: '0.1.0-test',
   supabaseUrl: 'http://127.0.0.1:{API_PORT}', supabaseKey: 'sb_publishable_test',
   contentUrl: 'content/manifest.json', ttsLang: 'uk-UA', testHooks: true,
 }};"""
 
 CONFIG_OFF = """export default {
-  appVersion: '0.1.0-test', profileId: 'mama-test',
+  appVersion: '0.1.0-test',
   supabaseUrl: '', supabaseKey: '',
   contentUrl: 'content/manifest.json', ttsLang: 'uk-UA', testHooks: true,
 };"""
@@ -110,8 +131,10 @@ def main():
         browser = pw.chromium.launch()
         phone = dict(viewport={"width": 412, "height": 820}, device_scale_factor=2, has_touch=True, is_mobile=True, locale="uk-UA")
 
-        def new_page(ctx, with_sync=True):
+        def new_page(ctx, with_sync=True, seed=True):
             page = ctx.new_page()
+            if with_sync and seed:
+                page.add_init_script(SEED)
             page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
             page.on("console", lambda m: errors.append(f"console.{m.type}: {m.text}") if m.type == "error" else None)
             SYNC["on"] = with_sync
@@ -780,6 +803,111 @@ def main():
         page.wait_for_selector(".mem")
         check("replay of everything starts with the least played level", title() == "Легкий 2", title())
         check("test hooks are off in the real config", "testHooks" not in open(f"{ROOT}/config.js", encoding="utf-8").read())
+        ctx.close()
+
+        print("J. private profile: link, roles, two-way sync")
+        CLOUD.clear()
+        API_CALLS.clear()
+        toast = lambda pg: pg.locator(".toast").inner_text() if pg.locator(".toast").count() else ""
+        access = lambda pg: pg.evaluate("() => localStorage.getItem('nice-age.access') || ''")
+        ctx = browser.new_context(**phone, service_workers="block")
+        page = new_page(ctx, seed=False)
+        page.goto(BASE)
+        page.wait_for_selector('[data-mode="play"]')
+        open_level("pairs", "m-easy", 0, ".mem")
+        solve_pairs()
+        page.wait_for_timeout(2500)
+        mine = len(events(page))
+        check("no link: the app works and nothing is sent or read", mine >= 3 and not API_CALLS and not access(page), f"events={mine} calls={API_CALLS[:3]}")
+        page.goto("about:blank")
+        page.goto(BASE + "#k=key-mama-1")
+        page.wait_for_selector(".toast")
+        page.wait_for_timeout(600)
+        local = events(page)
+        check("the link connects the profile and leaves the address clean", "Профіль підключено" in toast(page) and "#" not in page.url and '"owner"' in access(page), f"{toast(page)} {page.url}")
+        check("the device moves its own history to the profile", len(local) >= mine and len(CLOUD) == len(local) and all(e["synced"] == 1 for e in local), f"cloud={len(CLOUD)} local={len(local)}")
+        page.goto(BASE)
+        page.wait_for_selector('[data-mode="play"]')
+        page.wait_for_timeout(2500)
+        check("after a restart the profile stays connected and new events are sent", '"owner"' in access(page) and len(CLOUD) > len(local), f"cloud={len(CLOUD)}")
+
+        ctx2 = browser.new_context(**phone, service_workers="block")
+        page2 = new_page(ctx2, seed=False)
+        page2.goto(BASE + "#k=key-family-1")
+        page2.wait_for_selector(".toast")
+        page2.wait_for_timeout(600)
+        seen = len(events(page2))
+        check("a family device sees the owner's state", "Профіль підключено" in toast(page2) and seen == len(CLOUD) and "перегляд" in page2.locator('[data-nav="version"]').inner_text(), f"seen={seen} cloud={len(CLOUD)}")
+        mark = len(API_CALLS)
+        tap(page2, '[data-mode="play"]')
+        tap(page2, '[data-activity="pairs"]')
+        page2.wait_for_selector('[data-nav="start"]')
+        tap(page2, '[data-nav="start"]')
+        page2.wait_for_selector(".mem")
+        check("the family device starts from the owner's progress", page2.locator(".bar .title").inner_text() == "Легкий 2", page2.locator(".bar .title").inner_text())
+        before = len(CLOUD)
+        page2.go_back()
+        page2.wait_for_timeout(2500)
+        own = [e for e in events(page2) if e.get("local")]
+        check("what a family device does stays on that device", len(CLOUD) == before and len(own) > 0 and not any(f == "push_events" for f, _, _ in API_CALLS[mark:]), f"cloud={len(CLOUD)} before={before} own={len(own)} calls={[f for f, _, _ in API_CALLS[mark:]]}")
+
+        open_level("pairs", "m-easy", 1, ".mem")
+        solve_pairs()
+        page.wait_for_timeout(2500)
+        grown = len(CLOUD)
+        page2.goto(BASE)
+        page2.wait_for_selector('[data-mode="play"]')
+        page2.wait_for_timeout(1500)
+        got = [e for e in events(page2) if not e.get("local")]
+        check("new events of the owner reach the family device on the next start", grown > before and len(got) == grown, f"cloud={grown} got={len(got)}")
+        ctx2.close()
+
+        ctx3 = browser.new_context(**phone, service_workers="block")
+        page3 = new_page(ctx3, seed=False)
+        page3.goto(BASE + "#k=wrong-key-000")
+        page3.wait_for_selector(".toast")
+        bad = toast(page3)
+        page3.goto("about:blank")
+        page3.goto(BASE + "#k=key-bound-1")
+        page3.wait_for_selector(".toast")
+        check("a wrong link or a link of another device connects nothing", "не підходить" in bad and "не підходить" in toast(page3) and not access(page3), f"{bad} | {toast(page3)}")
+        ctx3.close()
+
+        ctx4 = browser.new_context(**phone, service_workers="block")
+        page4 = new_page(ctx4, seed=False)
+        page4.goto(BASE)
+        page4.wait_for_selector('[data-mode="play"]')
+        page4.wait_for_timeout(600)
+        device = page4.evaluate("() => localStorage.getItem('nice-age.device')")
+        mark = len(API_CALLS)
+        page4.goto(BASE)
+        page4.wait_for_selector('[data-mode="play"]')
+        page4.wait_for_timeout(1500)
+        asked = [f for f, _, _ in API_CALLS[mark:]]
+        check("an old device without a profile only asks whether one waits for it", asked == ["claim_profile"] and not access(page4), str(asked))
+        CLAIMS[device] = "key-test-1"
+        page4.goto(BASE)
+        page4.wait_for_selector('[data-mode="play"]')
+        page4.wait_for_timeout(2500)
+        moved = [r for r in CLOUD.values() if r["device_id"] == device and r["profile_id"] == "p-test"]
+        check("a waiting profile is joined silently and gets the device history", '"owner"' in access(page4) and not toast(page4) and len(moved) == len(events(page4)) > 2, f"moved={len(moved)} toast={toast(page4)}")
+        ctx4.close()
+
+        page.goto(BASE)
+        page.wait_for_selector('[data-nav="version"]')
+        for _ in range(5):
+            page.locator('[data-nav="version"]').tap()
+            page.wait_for_timeout(60)
+        page.wait_for_selector(".admin")
+        shot(page, "50-admin-profile")
+        row = page.evaluate("() => [...document.querySelectorAll('.admin .kv tr')].map(r => r.innerText.replace(/\\s+/g, ' ')).find(t => t.startsWith('Профіль'))")
+        tap(page, '[data-act="leave"]', 300)
+        tap(page, '[data-act="leave"]', 800)
+        left = len(CLOUD)
+        page.goto(BASE)
+        page.wait_for_selector('[data-mode="play"]')
+        page.wait_for_timeout(2500)
+        check("the hidden screen shows the profile and disconnects it in two taps", row == "Профіль мама" and not access(page) and len(CLOUD) == left, f"{row} cloud={len(CLOUD)} left={left}")
         ctx.close()
         browser.close()
 

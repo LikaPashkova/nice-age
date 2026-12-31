@@ -26,64 +26,148 @@ alter table public.events enable row level security;
 revoke all on public.profiles from anon, authenticated;
 revoke all on public.events from anon, authenticated;
 
-create or replace function public.log_events(p_profile text, p_events jsonb)
+create table if not exists public.access_keys (
+  key         text primary key,
+  profile_id  text not null references public.profiles (id),
+  role        text not null check (role in ('owner', 'family')),
+  label       text,
+  device_id   text,
+  auto        boolean not null default false,
+  created_at  timestamptz not null default now()
+);
+
+alter table public.access_keys add column if not exists auto boolean not null default false;
+alter table public.access_keys enable row level security;
+revoke all on public.access_keys from anon, authenticated;
+
+alter table public.events add column if not exists n bigint generated always as identity;
+alter table public.events add column if not exists role text not null default 'owner';
+create unique index if not exists events_n_idx on public.events (n);
+create index if not exists events_profile_n_idx on public.events (profile_id, n);
+
+create or replace function public.access_for(p_key text, p_device text)
+returns public.access_keys
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  k public.access_keys;
+begin
+  select * into k from public.access_keys where key = p_key;
+  if not found then
+    raise exception 'unknown key' using errcode = '22023';
+  end if;
+  if k.device_id is not null and k.device_id is distinct from p_device then
+    raise exception 'wrong device' using errcode = '22023';
+  end if;
+  return k;
+end;
+$$;
+
+create or replace function public.join_profile(p_key text, p_device text)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  k public.access_keys;
+begin
+  k := public.access_for(p_key, p_device);
+  return jsonb_build_object('role', k.role, 'label', k.label);
+end;
+$$;
+
+create or replace function public.claim_profile(p_device text)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select jsonb_build_object('key', key, 'role', role, 'label', label)
+  from public.access_keys
+  where auto and device_id is not null and device_id = p_device
+  limit 1;
+$$;
+
+create or replace function public.push_events(p_key text, p_device text, p_events jsonb)
 returns integer
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
+  k public.access_keys;
   n integer;
 begin
-  if not exists (select 1 from public.profiles where id = p_profile) then
-    raise exception 'unknown profile' using errcode = '22023';
+  k := public.access_for(p_key, p_device);
+  if k.role <> 'owner' then
+    raise exception 'read only' using errcode = '22023';
   end if;
   if jsonb_typeof(p_events) is distinct from 'array' or jsonb_array_length(p_events) > 500 then
     raise exception 'p_events must be an array of at most 500 items' using errcode = '22023';
   end if;
+  if k.auto then
+    update public.access_keys set auto = false where key = k.key;
+  end if;
 
-  insert into public.events
-    (id, profile_id, device_id, session_id, seq, ts, app_version, content_version, type, payload)
+  insert into public.events as ev
+    (id, profile_id, device_id, session_id, seq, ts, app_version, content_version, type, payload, role)
   select
     (e ->> 'id')::uuid,
-    p_profile,
-    e ->> 'device_id',
+    k.profile_id,
+    p_device,
     e ->> 'session_id',
     (e ->> 'seq')::bigint,
     (e ->> 'ts')::timestamptz,
     e ->> 'app_version',
     e ->> 'content_version',
     e ->> 'type',
-    case when jsonb_typeof(e -> 'payload') = 'object' then e -> 'payload' else '{}'::jsonb end
+    case when jsonb_typeof(e -> 'payload') = 'object' then e -> 'payload' else '{}'::jsonb end,
+    k.role
   from jsonb_array_elements(p_events) as e
-  on conflict (id) do nothing;
+  on conflict (id) do update
+    set profile_id = excluded.profile_id, role = excluded.role, n = default
+    where ev.device_id = excluded.device_id and ev.profile_id is distinct from excluded.profile_id;
 
   get diagnostics n = row_count;
   return n;
 end;
 $$;
 
-create or replace function public.get_events(p_profile text, p_limit integer default 1000, p_offset integer default 0)
+create or replace function public.pull_events(p_key text, p_device text, p_after bigint default 0, p_limit integer default 1000)
 returns setof public.events
-language sql
+language plpgsql
 stable
 security definer
 set search_path = ''
 as $$
-  select *
-  from public.events
-  where profile_id = p_profile
-  order by ts, seq, id
-  limit least(greatest(coalesce(p_limit, 1000), 1), 1000)
-  offset greatest(coalesce(p_offset, 0), 0);
+declare
+  k public.access_keys;
+begin
+  k := public.access_for(p_key, p_device);
+  return query
+    select *
+    from public.events
+    where profile_id = k.profile_id and n > coalesce(p_after, 0)
+    order by n
+    limit least(greatest(coalesce(p_limit, 1000), 1), 1000);
+end;
 $$;
 
-revoke all on function public.log_events(text, jsonb) from public;
-revoke all on function public.get_events(text, integer, integer) from public;
-revoke all on function public.log_events(text, jsonb) from authenticated;
-revoke all on function public.get_events(text, integer, integer) from authenticated;
-grant execute on function public.log_events(text, jsonb) to anon;
-grant execute on function public.get_events(text, integer, integer) to anon;
+revoke all on function public.access_for(text, text) from public, anon, authenticated;
+revoke all on function public.join_profile(text, text) from public, authenticated;
+revoke all on function public.claim_profile(text) from public, authenticated;
+revoke all on function public.push_events(text, text, jsonb) from public, authenticated;
+revoke all on function public.pull_events(text, text, bigint, integer) from public, authenticated;
+grant execute on function public.join_profile(text, text) to anon;
+grant execute on function public.claim_profile(text) to anon;
+grant execute on function public.push_events(text, text, jsonb) to anon;
+grant execute on function public.pull_events(text, text, bigint, integer) to anon;
 
 create schema if not exists analytics;
 
@@ -167,7 +251,3 @@ select
   coalesce(sum(amount), 0) as balance
 from analytics.bonus
 group by profile_id;
-
-insert into public.profiles (id, name)
-values ('mama-idrfdeae70', 'Mama')
-on conflict (id) do nothing;

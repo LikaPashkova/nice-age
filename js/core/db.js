@@ -57,6 +57,23 @@ export async function putEvents(list) {
   }
 }
 
+export async function replaceEvents(list) {
+  await open();
+  if (useMem) {
+    mem.events.clear();
+    list.forEach((e) => mem.events.set(e.id, e));
+    return;
+  }
+  try {
+    await run('events', 'readwrite', (s) => {
+      s.clear();
+      list.forEach((e) => s.put(e));
+    });
+  } catch (err) {
+    console.warn('db.replaceEvents failed', err);
+  }
+}
+
 export async function getAllEvents() {
   await open();
   if (useMem) return [...mem.events.values()];

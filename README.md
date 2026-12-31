@@ -24,8 +24,9 @@ js/screens/admin.js   hidden history screen
 content/manifest.json modes, activities, packs
 content/packs/        levels
 content/dict/uk.txt   word list, 56,345 words
+content/bank/         word bank for new word game levels
 supabase/schema.sql   tables, functions, analytics views
-tools/                content checker, word finder, dictionary builder, smoke test
+tools/                content checker, word finder, level builder, dictionary builder, smoke test
 ```
 
 ## Deploy
@@ -53,6 +54,16 @@ Word game pack (`content/packs/words.json`):
 - `bonus`: extra bonus words missing from the dictionary. `skip`: dictionary words that must not count.
 - `picture`: `always` (default) or `hint`. `lang`: text-to-speech language.
 
+Word bank (`content/bank/words-uk.json`), the source for new word game levels:
+
+- `words`: riddle words, each with `w`, optional `emoji` and one or more `hints`.
+- `pool`: dictionary words that may become riddles once they get an entry in `words`.
+- `diminutive`: the letter that marks a pet form of a word; a word and its pet form never share a level.
+- `tools/build-words.mjs` builds levels from the bank and the pool: a level is a word and the
+  shorter words that fit its letters. It prefers words not used in the pack yet, uses a word at
+  most five times in the whole pack, keeps the word grid within four rows on a 384 px wide phone,
+  appends the levels after the last one and never touches existing levels.
+
 Memory game packs (`content/packs/pairs-*.json`):
 
 - A pack is a difficulty group: its `tier` applies to all its levels.
@@ -65,6 +76,8 @@ Tools:
 node tools/check-content.mjs            validate content
 node tools/check-content.mjs --words    also list bonus words per level
 node tools/find-words.mjs <LETTERS>     every dictionary word that fits the letters
+node tools/build-words.mjs easy=20 mid=20 hard=20 genius=20           plan new word levels, list words without hints
+node tools/build-words.mjs easy=20 mid=20 hard=20 genius=20 --write   append them to words.json
 ```
 
 ## History

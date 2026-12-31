@@ -94,6 +94,8 @@ function voiceFor(lang) {
   return voices.find((v) => norm(v.lang) === want) || voices.find((v) => norm(v.lang).startsWith(want.slice(0, 2)));
 }
 
+export const voiceLangs = () => [...new Set(voices.map((v) => String(v.lang || '').replace('_', '-')).filter(Boolean))].sort();
+
 export function speak(text, lang) {
   if (!soundOn || !hasWindow || !('speechSynthesis' in window)) return false;
   const voice = voiceFor(lang);

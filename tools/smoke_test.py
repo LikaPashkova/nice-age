@@ -909,6 +909,211 @@ def main():
         page.wait_for_timeout(2500)
         check("the hidden screen shows the profile and disconnects it in two taps", row == "Профіль мама" and not access(page) and len(CLOUD) == left, f"{row} cloud={len(CLOUD)} left={left}")
         ctx.close()
+
+        print("K. italian: one course")
+        clock = "(() => { let shift = 0; try { shift = Number(localStorage.getItem('test.shift') || 0); } catch (e) {} if (!shift) return; const Real = Date; window.Date = class extends Real { constructor(...a) { if (a.length) super(...a); else super(Real.now() + shift); } static now() { return Real.now() + shift; } }; })();"
+        it_voice = """Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: {
+            getVoices: () => [{ lang: 'it-IT', name: 'test' }], speak: (u) => { (window.__said = window.__said || []).push(u.text); },
+            cancel() {}, addEventListener() {}, speaking: false, pending: false } });
+            window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };"""
+        fits = """() => { const q = document.querySelector('.quiz'); const s = document.querySelector('.quiz-show'); const c = document.querySelector('.quiz-card');
+            return q.scrollHeight <= q.clientHeight + 1 && s.scrollWidth <= c.clientWidth && [...q.querySelectorAll('.btn')].every((b) => b.scrollWidth <= b.clientWidth + 1 && b.getBoundingClientRect().height >= 64); }"""
+        where = "() => { const q = document.querySelector('.quiz'); return [q.dataset.card, q.dataset.step]; }"
+        text = "(sel) => { const e = document.querySelector(sel); return e ? e.textContent : null; }"
+        today = "() => { const d = new Date(); const p = (x) => String(x).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }"
+
+        def open_course():
+            page.goto(BASE)
+            page.wait_for_selector('[data-mode="train"]')
+            tap(page, '[data-mode="train"]')
+            tap(page, '[data-activity="italian"]')
+            page.wait_for_selector('[data-nav="start"]')
+
+        def course():
+            return page.evaluate("() => ({ lesson: document.querySelector('[data-course=lesson]').textContent, known: document.querySelector('[data-course=known]').textContent, learning: document.querySelector('[data-course=learning]').textContent, rest: !!document.querySelector('[data-course=rest]'), tiers: document.querySelectorAll('.tier').length })")
+
+        def lesson(watch=None):
+            seen = []
+            while True:
+                card, step = page.evaluate(where)
+                before = page.evaluate(fits)
+                note = watch(card, step, "before") if watch else None
+                if step != "intro":
+                    tap(page, '.quiz-opt[data-opt="right"]', 200)
+                    if watch:
+                        watch(card, step, "after")
+                seen.append((card, step, before and page.evaluate(fits)))
+                last = page.locator('[data-act="next"]').inner_text().strip() == "Готово"
+                tap(page, '[data-act="next"]', 200)
+                if last:
+                    page.wait_for_selector(".overlay")
+                    return seen
+
+        def seed(rows):
+            page.evaluate("""(rows) => new Promise((res) => {
+                const p = (x) => String(x).padStart(2, '0');
+                const day = (back) => { const d = new Date(Date.now() - back * 86400000); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+                const r = indexedDB.open('nice-age');
+                r.onsuccess = () => {
+                    const tx = r.result.transaction('events', 'readwrite');
+                    rows.forEach(([type, back, payload], i) => tx.objectStore('events').put({
+                        id: `seed-${i}`, v: 1, device_id: 'seed', session_id: 'seed', seq: i + 1, synced: 1, type,
+                        ts: new Date(Date.now() - back * 86400000 - 3600000 + i * 1000).toISOString(),
+                        payload: { activity: 'italian', pack: 'it-course', day: day(back), ...payload } }));
+                    tx.oncomplete = () => res(true);
+                };
+            })""", rows)
+
+        def learned(card, steps):
+            ladder = {"hint": [], "mean": ["hint"], "back": ["hint", "mean"]}[steps]
+            days = {0: [1], 1: [8, 7, 5, 1], 2: [16, 15, 13, 9, 8, 7, 5, 1]}[len(ladder)]
+            names = (["hint"] * 4 + ["mean"] * 4)[:len(days)] if ladder else ["hint"]
+            return [["quiz_answer", back, {"card": card, "step": names[i], "ok": True, "first": True, "lesson": 1}] for i, back in enumerate(days)]
+
+        ctx = browser.new_context(**phone, service_workers="block")
+        ctx.add_init_script(clock)
+        page = new_page(ctx, with_sync=False)
+        open_course()
+        shot(page, "60-italian-course")
+        check("the italian activity is one course: a start button and no groups", course() == {"lesson": "Урок 1", "known": "0", "learning": "0", "rest": False, "tiers": 0}, str(course()))
+        tap(page, '[data-nav="start"]')
+        page.wait_for_selector(".quiz")
+        intro = [title(), page.evaluate(where), page.evaluate(text, ".quiz-new"), page.evaluate(text, ".quiz-show"), page.evaluate(text, ".quiz-read"), page.locator(".quiz-opt").count(), page.evaluate(fits)]
+        check("a new card is shown first, without a question", intro == ["Урок 1", ["l-a", "intro"], "Нове", "A", "читається: а", 0, True], str(intro))
+        shot(page, "61-italian-new")
+        tap(page, '[data-act="next"]', 250)
+        asked = [page.evaluate(where), page.evaluate(text, ".quiz-ask"), page.locator(".quiz-opt").count(), page.evaluate(fits)]
+        check("then the same card is asked with three big answers", asked == [["l-a", "sound"], "Як читається ця буква?", 3, True], str(asked))
+        shot(page, "62-italian-letter")
+        tap(page, '.quiz-opt[data-opt="wrong"]', 250)
+        check("a wrong answer is soft: the lesson goes on", page.locator(".quiz-opt.miss").count() == 1 and page.locator(".quiz-opt").count() == 3 and page.locator('[data-act="next"]').count() == 0)
+        tap(page, '.quiz-opt[data-opt="right"]', 250)
+        check("the right answer shows a note and the next button", page.locator(".quiz-opt").count() == 1 and "Так!" in page.locator(".quiz-note").inner_text() and page.evaluate(fits), page.locator(".quiz-note").inner_text())
+        shot(page, "63-italian-answered")
+        tap(page, '[data-act="next"]', 250)
+        first = lesson()
+        ev = [e for e in events(page) if e["payload"].get("activity") == "italian"]
+        met = [e["payload"]["card"] for e in ev if e["type"] == "card_new"]
+        firsts = [e for e in ev if e["type"] == "quiz_answer" and e["payload"]["first"]]
+        done = [e["payload"] for e in ev if e["type"] == "level_complete"]
+        check("the first lesson teaches four cards in eight questions and is logged",
+              sorted(met) == ["l-a", "l-e", "l-i", "l-o"] and len(firsts) == 8 and sum(1 for e in firsts if not e["payload"]["ok"]) == 1 and len(done) == 1
+              and [done[0].get(k) for k in ("level", "lesson", "items", "mistakes", "fresh")] == ["u1", 1, 8, 1, 4] and done[0].get("day") == page.evaluate(today) and all(ok for _, _, ok in first),
+              f"met={met} firsts={len(firsts)} done={done}")
+        tap(page, '[data-nav="next"]')
+        page.wait_for_selector(".quiz")
+        name = title()
+        second = lesson()
+        modes = [e["payload"]["mode"] for e in events(page) if e["type"] == "quiz_answer" and e["payload"].get("lesson") == 2]
+        check("next starts lesson 2 with two more cards and the old ones again", name == "Урок 2" and [c for c, s, _ in second if s == "intro"] == ["l-u", "l-m"] and sorted(modes) == ["extra"] * 4 + ["new"] * 4, f"{name} {second} {modes}")
+        open_course()
+        state = course()
+        tap(page, '[data-nav="start"]')
+        page.wait_for_selector(".quiz")
+        third = lesson()
+        shot(page, "64-italian-done")
+        check("after the day's new cards the course says so and still gives a full lesson",
+              state == {"lesson": "Урок 3", "known": "0", "learning": "6", "rest": True, "tiers": 0} and len(third) == 8 and all(s == "sound" for _, s, _ in third), f"{state} {third}")
+        page.evaluate("() => localStorage.setItem('test.shift', String(86400000))")
+        open_course()
+        state = course()
+        word = {}
+
+        def see_word(card, step, when):
+            if card == "w-mamma" and when == "before":
+                word[step] = [page.evaluate(text, ".quiz-show"), page.evaluate(text, ".quiz-read"), page.evaluate(text, ".quiz-note.mean") if step == "intro" else page.evaluate(text, ".quiz-ask")]
+                if step == "hint" and "shot" not in word:
+                    word["shot"] = True
+                    shot(page, "65-italian-word")
+
+        tap(page, '[data-nav="start"]')
+        page.wait_for_selector(".quiz")
+        fourth = lesson(see_word)
+        word.pop("shot", None)
+        modes = [e["payload"]["mode"] for e in events(page) if e["type"] == "quiz_answer" and e["payload"].get("lesson") == 4]
+        check("next day the cards come back before a new one", state["rest"] is False and state["lesson"] == "Урок 4" and sorted(modes) == ["due"] * 6 + ["new"] * 2, f"{state} {modes}")
+        check("a new word shows its reading and meaning, then asks for the meaning",
+              word == {"intro": ["MAMMA", "читається: мамма", "👩 мама"], "hint": ["MAMMA", "читається: мамма", "Що це означає?"]} and all(ok for _, _, ok in fourth), str(word))
+        ctx.close()
+
+        ctx = browser.new_context(**phone, service_workers="block")
+        page = new_page(ctx, with_sync=False)
+        page.goto(BASE)
+        page.wait_for_selector('[data-mode="train"]')
+        seed(learned("w-mamma", "mean") + learned("w-otto", "back") + learned("w-nonna", "hint"))
+        open_course()
+        tap(page, '[data-nav="start"]')
+        page.wait_for_selector(".quiz")
+        steps = {}
+
+        def see_steps(card, step, when):
+            if card == "w-mamma" and step == "mean":
+                steps[f"mean {when}"] = page.evaluate(text, ".quiz-read")
+            if card == "w-otto" and step == "back":
+                steps[f"back {when}"] = [page.evaluate(text, ".quiz-show"), page.evaluate(text, ".quiz-read"), page.evaluate(text, ".quiz-ask")]
+                if when == "before":
+                    steps["options"] = page.evaluate("() => [...document.querySelectorAll('.quiz-opt')].every((b) => /^[A-ZÀÈÉÌÒÙ]+$/.test(b.textContent))")
+                    shot(page, "66-italian-back")
+                else:
+                    steps["note"] = page.evaluate(text, ".quiz-note")
+
+        ladder = lesson(see_steps)
+        check("later the word loses its reading hint",
+              steps.get("mean before") == "" and steps.get("mean after") == "читається: мамма", str(steps))
+        check("and then it is picked by its meaning among italian words",
+              steps.get("back before") == ["8️⃣", "вісім", "Як це італійською?"] and steps.get("options") is True and steps.get("back after") == ["8️⃣", "читається: отто", "Як це італійською?"]
+              and steps.get("note") == "Так! «вісім» — це OTTO." and all(ok for _, _, ok in ladder), f"{steps} {ladder}")
+        ctx.close()
+
+        ctx = browser.new_context(viewport={"width": 360, "height": 640}, device_scale_factor=2, has_touch=True, is_mobile=True, locale="uk-UA", service_workers="block")
+        page = new_page(ctx, with_sync=False)
+        page.goto(BASE)
+        page.wait_for_selector('[data-mode="train"]')
+        seed(learned("w-supermercato", "hint") + learned("w-buongiorno", "hint") + learned("w-cappuccino", "mean") + learned("w-arrivederci", "back") + learned("w-buonanotte", "back") + learned("w-piacere", "mean"))
+        open_course()
+        tap(page, '[data-nav="start"]')
+        page.wait_for_selector(".quiz")
+        plain = {}
+
+        def see_plain(card, step, when):
+            if card == "w-arrivederci" and when == "before":
+                plain["text"] = page.evaluate(text, ".quiz-show.plain")
+                shot(page, "67-italian-small")
+
+        small = lesson(see_plain)
+        check("long words and meanings fit a 360x640 screen before and after the answer",
+              plain.get("text") == "до побачення" and len(small) >= 8 and all(ok for _, _, ok in small), f"{plain} {[s for s in small if not s[2]]}")
+        ctx.close()
+
+        ctx = browser.new_context(**phone, service_workers="block")
+        page = new_page(ctx, with_sync=False)
+        page.add_init_script(it_voice)
+        page.goto(BASE)
+        page.wait_for_selector('[data-mode="train"]')
+        seed([["level_complete", 9 - i, {"level": f"u{i + 1}", "lesson": i + 1}] for i in range(9)])
+        open_course()
+        tap(page, '[data-nav="start"]')
+        page.wait_for_selector(".quiz")
+        page.wait_for_timeout(500)
+        heard = page.evaluate("() => (window.__said || []).slice()")
+        tap(page, '[data-act="say"]', 150)
+        voice = [title(), heard, page.evaluate("() => (window.__said || []).length"), page.evaluate(fits)]
+        check("with an italian voice a card is read aloud and has a listen button", voice == ["Урок 10", ["amore"], 2, True], str(voice))
+        lesson()
+        checks_ev = [e["payload"] for e in events(page) if e["type"] == "course_check"]
+        check("every tenth lesson checks the pace", len(checks_ev) == 1 and [checks_ev[0].get(k) for k in ("lesson", "right", "total", "from", "to")] == [10, 8, 8, 2, 3], str(checks_ev))
+        tap(page, '[data-nav="main"]')
+        page.wait_for_selector('[data-nav="version"]')
+        for _ in range(5):
+            page.locator('[data-nav="version"]').tap()
+            page.wait_for_timeout(60)
+        page.wait_for_selector(".admin")
+        summary = page.evaluate("() => document.querySelector('[data-course-sum=italian]').innerText.replace(/\\s+/g, ' ')")
+        page.evaluate("() => document.querySelector('[data-course-sum=italian]').scrollIntoView()")
+        shot(page, "68-italian-summary")
+        check("the hidden screen sums the course up",
+              all(part in summary for part in ["Уроків пройдено 10", "Карток вивчено 0 із 211", "Карток у роботі 4", "останні 10 уроків 100 %", "Нових карток за урок 3", "Перевірки темпу", "10 100 % 2 → 3"]), summary)
+        ctx.close()
         browser.close()
 
     real_errors = [e for e in errors if "Failed to load resource" not in e]

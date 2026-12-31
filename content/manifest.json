@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "2026-12-31.2",
+  "version": "2026-12-31.3",
   "title": "Розминка",
   "bonus": { "name": "Зірочки", "icon": "⭐" },
   "modes": [
@@ -17,6 +17,16 @@
       "about": "Складайте слова з плиток",
       "enabled": true,
       "packs": ["packs/words.json"]
+    },
+    {
+      "id": "italian",
+      "mode": "train",
+      "engine": "quiz",
+      "title": "Італійська",
+      "icon": "🇮🇹",
+      "about": "Вчимося читати й розуміти",
+      "enabled": true,
+      "packs": ["packs/italian.json"]
     },
     {
       "id": "pairs",

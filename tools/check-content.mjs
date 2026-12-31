@@ -52,9 +52,10 @@ for (const a of manifest.activities || []) {
     const pack = RULES[a.engine](raw, problems);
     if (raw.id && packIds.has(raw.id)) problems.push(`duplicate pack id "${raw.id}"`);
     packIds.add(raw.id);
-    const total = (raw.levels || []).length;
-    const ok = pack ? pack.levels.length : 0;
-    console.log(`  ${problems.length ? '✗' : '✓'} ${ref}: "${raw.title}" levels ${ok}/${total}${raw.enabled === false ? ' [disabled]' : ''}`);
+    const what = raw.cards ? 'cards' : 'levels';
+    const total = (raw[what] || []).length;
+    const ok = pack ? pack[what].length : 0;
+    console.log(`  ${problems.length ? '✗' : '✓'} ${ref}: "${raw.title}" ${what} ${ok}/${total}${raw.enabled === false ? ' [disabled]' : ''}`);
     for (const p of problems) fail(`  ${p}`);
 
     if (pack && raw.dict) {

@@ -10,6 +10,7 @@ import * as fx from './core/platform.js';
 import { levelKey, bonusBalance, localDay } from './core/progress.js';
 import { TIER_COUNT, tiersOf, tierDone, pick, locate, after, firstOpen, leastPlayed, sizeLabel } from './core/tiers.js';
 import { praise } from './core/praise.js';
+import { foldCourse, buildLesson, paceCheck, courseView } from './core/course.js';
 import { engines } from './engines/index.js';
 import { screenAdmin } from './screens/admin.js';
 
@@ -209,8 +210,35 @@ function confirmDialog({ title, text, yes, no, onYes }) {
   app.append(box);
 }
 
+function screenCourse(a, p) {
+  const v = courseView(p, foldCourse(p, log.events, a.id), localDay(Date.now()));
+  return [
+    bar({ title: a.title }),
+    h('main', { class: 'screen' },
+      h('button', {
+        class: 'btn primary start',
+        'data-nav': 'start',
+        onclick: () => go({ name: 'game', activity: a.id, pack: p.id, index: 0 }),
+      }, icon('play'), h('span', null, 'Почати')),
+      h('div', { class: 'course' },
+        h('div', { class: 'course-n', 'data-course': 'lesson' }, `Урок ${v.n}`),
+        h('div', { class: 'course-row' }, '✅ Вже знаєш: ', h('b', { 'data-course': 'known' }, String(v.known))),
+        h('div', { class: 'course-row' }, '📖 Вчимо зараз: ', h('b', { 'data-course': 'learning' }, String(v.learning))),
+        v.rest ? h('div', { class: 'course-rest', 'data-course': 'rest' }, 'Нові слова будуть завтра') : null)),
+  ];
+}
+
+function lessonOf(a, p) {
+  const day = localDay(Date.now());
+  const plan = buildLesson(p, foldCourse(p, log.events, a.id), day);
+  if (!plan.items.length) throw new Error('empty lesson');
+  return { id: `u${plan.n}`, n: plan.n, day, lang: p.lang, fresh: plan.fresh, items: plan.items };
+}
+
 function screenLevels(r) {
   const a = actById(r.activity);
+  const course = a.packs.find((p) => p.cards);
+  if (course) return screenCourse(a, course);
   const tiers = tiersOf(a);
   const done = doneOf(a);
   const play = (it) => go({ name: 'game', activity: a.id, pack: it.pack.id, index: it.index });
@@ -245,8 +273,9 @@ function screenLevels(r) {
 function screenGame(r) {
   const a = actById(r.activity);
   const p = packById(a, r.pack);
-  const level = p.levels[r.index];
+  const level = p.cards ? lessonOf(a, p) : p.levels[r.index];
   if (!level) throw new Error('level not found');
+  const index = p.cards ? level.n - 1 : r.index;
 
   const ids = { activity: a.id, pack: p.id, level: level.id };
   const saved = log.progress.levels[levelKey(a.id, p.id, level.id)];
@@ -255,7 +284,7 @@ function screenGame(r) {
   let finished = false;
 
   const root = h('main', { class: 'game' });
-  logEvent('level_start', { ...ids, index: r.index, resumed: !!(snapshot && snapshot.found.length) });
+  logEvent('level_start', { ...ids, index, resumed: !!(snapshot && snapshot.found.length) });
   fx.keepAwake(true);
 
   const bonusFound = (log.progress.bonusWords[levelKey(a.id, p.id, level.id)] || []).slice();
@@ -276,7 +305,11 @@ function screenGame(r) {
       finished = true;
       const durationMs = Date.now() - startedAt;
       const prev = lastResult(ids);
-      logEvent('level_complete', { ...ids, index: r.index, duration_ms: durationMs, ...stats });
+      logEvent('level_complete', { ...ids, index, duration_ms: durationMs, ...stats });
+      if (p.cards) {
+        const check = paceCheck(foldCourse(p, log.events, a.id));
+        if (check) logEvent('course_check', { activity: a.id, pack: p.id, ...check });
+      }
       push();
       setTimeout(() => { if (top() === r) finishDialog(r, a, p, message, stats, durationMs, prev); }, 800);
     },
@@ -285,11 +318,11 @@ function screenGame(r) {
   cleanup = () => {
     fx.keepAwake(false);
     if (inst && inst.destroy) inst.destroy();
-    if (!finished) logEvent('level_exit', { ...ids, index: r.index, duration_ms: Date.now() - startedAt });
+    if (!finished) logEvent('level_exit', { ...ids, index, duration_ms: Date.now() - startedAt });
   };
 
   const here = locate(tiersOf(a), { pack: p, index: r.index });
-  return [bar({ title: here ? `${here.tier.title} ${here.at + 1}` : `Рівень ${r.index + 1}` }), root];
+  return [bar({ title: p.cards ? `Урок ${level.n}` : here ? `${here.tier.title} ${here.at + 1}` : `Рівень ${r.index + 1}` }), root];
 }
 
 function lastResult(ids) {
@@ -320,7 +353,7 @@ function finishDialog(r, a, p, message, stats = {}, durationMs = 0, prev = null)
   const here = locate(tiers, { pack: p, index: r.index });
   const inTier = here ? after(here.tier, here.at, done) : null;
   const open = inTier ? null : firstOpen(tiers, done);
-  const next = inTier || (open && open.item);
+  const next = p.cards ? { pack: p, index: 0 } : inTier || (open && open.item);
   const words = praise({ stats, fallback: message, durationMs, prev, ...dayCounts() });
   const title = !next ? 'Усе пройдено!' : inTier || !here ? words.title : `${here.tier.all}!`;
   app.append(h('div', { class: 'overlay' },
@@ -505,6 +538,14 @@ async function boot() {
   else if (!access.key && hadHistory) claim().then((ok) => afterPull(ok ? 1 : 0));
   else if (!pulled) pull().then(afterPull);
   fx.persistStorage();
+  setTimeout(() => {
+    const langs = fx.voiceLangs();
+    const seen = langs.join(',');
+    if (!langs.length || fx.lsGet('nice-age.voices') === seen) return;
+    logEvent('voices', { langs });
+    fx.lsSet('nice-age.voices', seen);
+    scheduleSync(1500);
+  }, 4000);
   registerServiceWorker();
 }
 

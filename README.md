@@ -69,6 +69,20 @@ Word game pack (`content/packs/words.json`):
 - `bonus`: extra bonus words missing from the dictionary. `skip`: dictionary words that must not count.
 - `picture`: `always` (default) or `hint`. `lang`: text-to-speech language.
 
+Course pack (`engine` `quiz`, `content/packs/italian.json`): one long course instead of levels.
+
+- `cards`: every card has `id`, `kind` (`letter`, `syllable`, `word`), `show` and `read` (how it sounds).
+- a letter or syllable also has two `wrong` readings; optional `say` (text for the voice), `eg` and `note`.
+- a word also has `mean` and an optional `pic`; the wrong answers come from other words.
+- the order of `cards` is the order of teaching. Card ids are progress keys: never rename them.
+- a lesson is built on the spot: cards that are due first, then new ones. It always has a number.
+- a right answer on a new day moves the card up: the gaps are 1, 2 and 4 days, then the step is done.
+  A wrong first answer sends the card back to the start of its step.
+- a word has three steps: with the reading, without it, then picking the word by its meaning.
+- every 10 lessons the share of right first answers changes the number of new cards per lesson.
+- `course` on the pack overrides the defaults in `js/core/course.js`.
+- `lang` picks the voice. Without such a voice the listen button is hidden.
+
 Word bank (`content/bank/words-uk.json`), the source for new word game levels:
 
 - `words`: riddle words, each with `w`, optional `emoji` and one or more `hints`.
@@ -112,7 +126,8 @@ select * from public.events           where type = 'error' order by ts desc;
 ```
 
 Event types: `app_open`, `app_hidden`, `level_start`, `word_found`, `attempt_wrong`, `hint_used`,
-`bonus_earned`, `level_complete`, `level_exit`, `setting_change`, `progress_reset`, `error`.
+`bonus_earned`, `level_complete`, `level_exit`, `setting_change`, `progress_reset`, `error`,
+`voices`, `card_new`, `quiz_answer`, `course_check`.
 
 ## Dictionary
 
@@ -129,6 +144,7 @@ Words listed in `tools/dict-block.txt` are left out.
 ## Tests
 
 ```
+node tools/test-course.mjs
 pip install playwright && playwright install chromium
 python3 tools/smoke_test.py
 ```

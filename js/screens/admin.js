@@ -1,4 +1,5 @@
 import { h, toast } from '../core/ui.js';
+import { foldCourse, courseSummary } from '../core/course.js';
 
 const fmtTime = (ts) => {
   if (!ts) return '—';
@@ -25,6 +26,9 @@ function describe(e) {
     case 'setting_change': return `налаштування: ${p.key} = ${p.value}`;
     case 'bonus_earned': return `бонус +${p.amount}${p.word ? `: слово ${p.word}` : ''}`;
     case 'bonus_spent': return `бонус −${p.amount}`;
+    case 'card_new': return `нова картка: ${p.card}`;
+    case 'quiz_answer': return `відповідь: ${p.show} → ${p.picked} ${p.ok ? '✓' : '✗'}`;
+    case 'course_check': return `перевірка темпу: урок ${p.lesson}, вірно ${p.right} із ${p.total}, нових ${p.from} → ${p.to}`;
     case 'progress_reset': return 'прогрес почато заново';
     case 'error': return `ПОМИЛКА: ${p.message}`;
     default: return `${e.type} ${JSON.stringify(p).slice(0, 80)}`;
@@ -50,6 +54,26 @@ export function screenAdmin(api) {
   drawSync();
 
   const days = Object.entries(log.progress.days).sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 14);
+  const grid = (head, rows) => h('table', { class: 'grid' },
+    h('tr', null, head.map((x) => h('th', null, x))),
+    rows.map((row) => h('tr', null, row.map((x) => h('td', null, String(x))))));
+  const share = (right, total) => (total ? `${Math.round((100 * right) / total)} %` : '—');
+  const own = log.events.filter((e) => !e.local);
+  const courses = content.activities.flatMap((a) => a.packs.filter((p) => p.cards).map((p) => {
+    const sum = courseSummary(p, foldCourse(p, own, a.id));
+    return h('div', { class: 'course-sum', 'data-course-sum': a.id },
+      h('h3', null, a.title),
+      kv([
+        ['Уроків пройдено', sum.lessons],
+        ['Днів із заняттями', sum.days],
+        ['Карток вивчено', `${sum.known} із ${sum.cards}`],
+        ['Карток у роботі', sum.learning],
+        ['Вірно з першої спроби, останні 10 уроків', share(sum.right, sum.total)],
+        ['Нових карток за урок', sum.pace],
+      ]),
+      sum.checks.length ? [h('h3', null, 'Перевірки темпу'), grid(['Урок', 'Вірно', 'Нових за урок'], sum.checks.map((c) => [c.lesson, share(c.right, c.total), c.from === c.to ? 'без змін' : `${c.from} → ${c.to}`]))] : null,
+      sum.hard.length ? [h('h3', null, 'Найважчі картки'), grid(['Картка', 'Питань', 'Вірно одразу'], sum.hard.map((c) => [c.show, c.seen, c.right]))] : null);
+  }));
   const recent = log.events.slice(-150).reverse();
 
   let resetArmed = false;
@@ -144,6 +168,8 @@ export function screenAdmin(api) {
         [`${content.bonus.name}: витрачено`, log.progress.bonus.spent],
         [`${content.bonus.name}: баланс`, log.progress.bonus.earned - log.progress.bonus.spent],
       ]),
+
+      courses,
 
       h('h3', null, 'По днях'),
       h('table', { class: 'grid' },

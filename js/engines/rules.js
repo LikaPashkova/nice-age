@@ -132,7 +132,46 @@ export function normalizeMemory(pack, problems = []) {
   return { ...rest, levels };
 }
 
-export const RULES = { anagram: normalizeAnagram, memory: normalizeMemory };
+export const CARD_KINDS = ['letter', 'syllable', 'word'];
+
+export function normalizeQuiz(pack, problems = []) {
+  if (!pack || !pack.id || !Array.isArray(pack.cards)) {
+    problems.push('pack must have "id" and "cards"');
+    return null;
+  }
+  const text = (v) => String(v == null ? '' : v).trim();
+  const seen = new Set();
+  const cards = [];
+  for (const [i, c] of pack.cards.entries()) {
+    const where = `card ${c && c.id ? c.id : `#${i + 1}`}`;
+    if (!c || !c.id) { problems.push(`${where}: missing "id"`); continue; }
+    if (seen.has(c.id)) { problems.push(`${where}: duplicate id`); continue; }
+    if (!CARD_KINDS.includes(c.kind)) { problems.push(`${where}: "kind" must be one of ${CARD_KINDS.join(', ')}`); continue; }
+    const show = text(c.show);
+    const read = text(c.read);
+    if (!show || !read) { problems.push(`${where}: needs "show" and "read"`); continue; }
+    const card = { id: String(c.id), kind: c.kind, show, read, say: text(c.say), eg: text(c.eg), note: text(c.note) };
+    if (c.kind === 'word') {
+      card.mean = text(c.mean);
+      card.pic = text(c.pic);
+      if (!card.mean) { problems.push(`${where}: a word needs "mean"`); continue; }
+    } else {
+      card.wrong = [].concat(c.wrong || []).map(text).filter(Boolean);
+      if (card.wrong.length !== 2 || card.wrong[0] === card.wrong[1] || card.wrong.includes(read)) { problems.push(`${where}: needs 2 different "wrong" answers`); continue; }
+    }
+    seen.add(c.id);
+    cards.push(card);
+  }
+  const words = cards.filter((c) => c.kind === 'word');
+  if (words.length && new Set(words.map((c) => c.mean)).size < 3) problems.push('words need 3 or more different meanings');
+  if (!cards.length || (words.length && words.length < 3)) {
+    problems.push('pack has no valid cards');
+    return null;
+  }
+  return { ...pack, levels: [], cards };
+}
+
+export const RULES = { anagram: normalizeAnagram, memory: normalizeMemory, quiz: normalizeQuiz };
 
 export function shuffle(list) {
   for (let i = list.length - 1; i > 0; i--) {

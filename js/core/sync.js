@@ -72,7 +72,7 @@ const fromRow = (r) => ({
 });
 
 export async function push({ keepalive = false } = {}) {
-  if (!syncState.enabled || !canWrite() || syncState.busy) return;
+  if (!syncState.enabled || !(canWrite() || access.role === 'family') || syncState.busy) return;
   if (navigator.onLine === false) return;
   syncState.busy = true;
   emit();
@@ -177,6 +177,34 @@ export async function leave() {
   emit();
 }
 
+let watching = null;
+let watchDone = null;
+let lastCheck = 0;
+
+function checkSoon() {
+  if (!syncState.enabled || document.visibilityState === 'hidden' || navigator.onLine === false) return;
+  lastCheck = Date.now();
+  pull().then((added) => {
+    if (watchDone) watchDone(added);
+  });
+}
+
+export function watch(ms, done) {
+  clearInterval(watching);
+  watching = null;
+  watchDone = ms ? done : null;
+  if (!ms || !syncState.enabled) return;
+  if (Date.now() - lastCheck > 3000) checkSoon();
+  watching = setInterval(checkSoon, ms);
+}
+
+export async function checkNow() {
+  if (!syncState.enabled || navigator.onLine === false) return false;
+  lastCheck = Date.now();
+  await pull();
+  return !syncState.lastError;
+}
+
 let timer = null;
 export function scheduleSync(ms = 4000) {
   if (!syncState.enabled) return;
@@ -192,6 +220,7 @@ export async function initSync() {
   window.addEventListener('online', () => push());
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') push({ keepalive: true });
+    else if (watching) checkSoon();
   });
   setInterval(() => { if (pendingCount()) push(); }, 60000);
 }

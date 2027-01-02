@@ -2,6 +2,7 @@ import * as db from './db.js';
 import { lsGet, lsSet } from './platform.js';
 
 const STORE = 'nice-age.access';
+const MODE = 'nice-age.mode';
 
 export const access = { key: '', role: '', label: '' };
 
@@ -40,6 +41,11 @@ export function clearAccess() {
 }
 
 export const canWrite = () => access.role === 'owner';
+export const hasModes = () => access.role === 'family' || access.label === 'test';
+export const editing = () => hasModes() && lsGet(MODE) === 'edit';
+export const setEditing = (on) => lsSet(MODE, on ? 'edit' : '');
+export const shared = (type) => String(type).startsWith('shop_');
+export const canSend = (type) => canWrite() || (access.role === 'family' && shared(type) && editing());
 
 export function takeLinkKey() {
   const found = /[#&]k=([A-Za-z0-9_-]{8,128})/.exec(location.hash || '');

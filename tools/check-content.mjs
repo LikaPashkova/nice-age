@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { RULES, canCompose } from '../js/engines/rules.js';
+import { normalizeShop } from '../js/core/shop.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -89,6 +90,17 @@ for (const a of manifest.activities || []) {
         }
       }
     }
+  }
+}
+
+if (manifest.shop) {
+  try {
+    const problems = [];
+    const shop = normalizeShop(await readJson(resolve(base, manifest.shop)), problems);
+    console.log(`\n${problems.length ? '✗' : '✓'} ${manifest.shop}: stores ${shop.stores.length}, products ${shop.products.length}`);
+    for (const p of problems) fail(`  ${p}`);
+  } catch (err) {
+    fail(`✗ ${manifest.shop}: ${err.message}`);
   }
 }
 

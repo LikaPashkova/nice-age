@@ -105,7 +105,7 @@ declare
   n integer;
 begin
   k := public.access_for(p_key, p_device);
-  if k.role <> 'owner' then
+  if k.role not in ('owner', 'family') then
     raise exception 'read only' using errcode = '22023';
   end if;
   if jsonb_typeof(p_events) is distinct from 'array' or jsonb_array_length(p_events) > 500 then
@@ -130,9 +130,10 @@ begin
     case when jsonb_typeof(e -> 'payload') = 'object' then e -> 'payload' else '{}'::jsonb end,
     k.role
   from jsonb_array_elements(p_events) as e
+  where k.role = 'owner' or starts_with(e ->> 'type', 'shop_')
   on conflict (id) do update
     set profile_id = excluded.profile_id, role = excluded.role, n = default
-    where ev.device_id = excluded.device_id and ev.profile_id is distinct from excluded.profile_id;
+    where k.role = 'owner' and ev.device_id = excluded.device_id and ev.profile_id is distinct from excluded.profile_id;
 
   get diagnostics n = row_count;
   return n;

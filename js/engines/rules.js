@@ -150,7 +150,7 @@ export function normalizeQuiz(pack, problems = []) {
     const show = text(c.show);
     const read = text(c.read);
     if (!show || !read) { problems.push(`${where}: needs "show" and "read"`); continue; }
-    const card = { id: String(c.id), kind: c.kind, show, read, say: text(c.say), eg: text(c.eg), note: text(c.note) };
+    const card = { id: String(c.id), kind: c.kind, show, read, say: text(c.say), sound: text(c.sound), eg: text(c.eg), note: text(c.note) };
     if (c.kind === 'word') {
       card.mean = text(c.mean);
       card.pic = text(c.pic);

@@ -79,7 +79,12 @@ export const quiz = {
     const timers = [];
     const later = (fn, ms) => timers.push(setTimeout(() => { if (!dead) fn(); }, ms));
 
-    const say = (card) => { if (voice) fx.speak(card.say || card.show.toLowerCase(), lang); };
+    const say = (card) => {
+      if (!voice) return;
+      const word = card.say || card.show.toLowerCase();
+      if (card.sound) fx.speakThen(card.sound, word, lang);
+      else fx.speak(word, lang);
+    };
     const dots = () => h('div', { class: 'quiz-dots' }, Array.from({ length: total }, (_, i) => h('span', { class: i < asked ? 'dot done' : i === asked ? 'dot now' : 'dot' })));
     const listen = (card) => (voice ? h('button', { class: 'btn quiz-say', 'data-act': 'say', onclick: () => say(card) }, icon('soundOn'), h('span', null, 'Послухати')) : null);
     const nextBtn = (text) => h('button', { class: 'btn primary quiz-next', 'data-act': 'next', onclick: next }, h('span', null, text), icon('next'));
@@ -172,6 +177,7 @@ export const quiz = {
       destroy() {
         dead = true;
         timers.forEach(clearTimeout);
+        fx.hush();
       },
     };
   },

@@ -2,7 +2,7 @@ import cfg from '../../config.js';
 import * as db from './db.js';
 import { applyEvent, emptyProgress } from './progress.js';
 import { uuid, lsGet, lsSet } from './platform.js';
-import { access } from './access.js';
+import { access, canSend } from './access.js';
 
 export const EVENT_SCHEMA = 1;
 
@@ -51,7 +51,7 @@ export function logEvent(type, payload = {}) {
     payload,
     synced: 0,
   };
-  if (access.role === 'family') e.local = 1;
+  if (access.role === 'family' && !canSend(type)) e.local = 1;
   log.events.push(e);
   applyEvent(log.progress, e);
   db.putEvents([e]);

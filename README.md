@@ -45,7 +45,8 @@ A device joins a profile through a link that ends with `#k=<key>`. The key is ch
 the device and removed from the address. Keys live in the table `access_keys`:
 
 - `role` `owner`: the device sends its events to the profile and reads the others.
-- `role` `family`: the device reads the profile; whatever is done on it stays on it.
+- `role` `family`: the device reads the profile; whatever is done on it stays on it, except
+  shopping events (`shop_*`) sent in edit mode. The server accepts nothing else from this role.
 - `device_id`: when set, the key works on that device only.
 - `auto`: the device named in `device_id` gets the key by itself at its next start, no link needed.
   The flag is cleared when that device sends its first events.
@@ -72,7 +73,8 @@ Word game pack (`content/packs/words.json`):
 Course pack (`engine` `quiz`, `content/packs/italian.json`): one long course instead of levels.
 
 - `cards`: every card has `id`, `kind` (`letter`, `syllable`, `word`), `show` and `read` (how it sounds).
-- a letter or syllable also has two `wrong` readings; optional `say` (text for the voice), `eg` and `note`.
+- a letter or syllable also has two `wrong` readings; optional `say` (the example word for the voice),
+  `sound` (spoken before it, after a pause: the name of the letter or the syllable), `eg` and `note`.
 - a word also has `mean` and an optional `pic`; the wrong answers come from other words.
 - the order of `cards` is the order of teaching. Card ids are progress keys: never rename them.
 - a lesson is built on the spot: cards that are due first, then new ones. It always has a number.
@@ -82,6 +84,19 @@ Course pack (`engine` `quiz`, `content/packs/italian.json`): one long course ins
 - every 10 lessons the share of right first answers changes the number of new cards per lesson.
 - `course` on the pack overrides the defaults in `js/core/course.js`.
 - `lang` picks the voice. Without such a voice the listen button is hidden.
+
+Shopping (`content/shop.json`, named by `shop` in the manifest):
+
+- `stores`: `id` and `title`. `products`: `name`, optional `pic`, `it` (the Italian name) and `read`.
+- a family device and the test profile have a switch on the home screen: view or edit.
+  In edit mode the shopping screen builds a list, sends it, adds and removes products, marks
+  them and closes the list. In view mode it shows the list as the owner sees it and sends nothing.
+- a connected device always has the shopping tile on the home screen; a tap on a product marks it
+  as bought. The list screen has a button that asks the server at once.
+- the list is a fold of `shop_list_sent`, `shop_item_added`, `shop_item_removed`,
+  `shop_item_toggled` and `shop_list_closed`. Products travel inside the events.
+- new events are pulled when the home or the shopping screen opens, then every 5 seconds on the
+  shopping screen and every 5 minutes on the home screen.
 
 Word bank (`content/bank/words-uk.json`), the source for new word game levels:
 
@@ -127,7 +142,8 @@ select * from public.events           where type = 'error' order by ts desc;
 
 Event types: `app_open`, `app_hidden`, `level_start`, `word_found`, `attempt_wrong`, `hint_used`,
 `bonus_earned`, `level_complete`, `level_exit`, `setting_change`, `progress_reset`, `error`,
-`voices`, `card_new`, `quiz_answer`, `course_check`.
+`voices`, `card_new`, `quiz_answer`, `course_check`, `shop_list_sent`, `shop_item_added`,
+`shop_item_removed`, `shop_item_toggled`, `shop_list_closed`.
 
 ## Dictionary
 
@@ -145,6 +161,7 @@ Words listed in `tools/dict-block.txt` are left out.
 
 ```
 node tools/test-course.mjs
+node tools/test-shop.mjs
 pip install playwright && playwright install chromium
 python3 tools/smoke_test.py
 ```

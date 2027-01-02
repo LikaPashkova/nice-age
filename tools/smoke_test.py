@@ -73,14 +73,16 @@ class Api(BaseHTTPRequestHandler):
             out, code = {"message": "wrong device"}, 400
         elif fn == "join_profile":
             out, code = {"role": KEYS[body["p_key"]][1], "label": KEYS[body["p_key"]][2]}, 200
-        elif fn == "push_events" and KEYS[body["p_key"]][1] != "owner":
+        elif fn == "push_events" and KEYS[body["p_key"]][1] not in ("owner", "family"):
             out, code = {"message": "read only"}, 400
         elif fn == "push_events":
             profile, role = KEYS[body["p_key"]][:2]
             n = 0
             for e in body["p_events"]:
+                if role != "owner" and not e["type"].startswith("shop_"):
+                    continue
                 old = CLOUD.get(e["id"])
-                if old is None or (old["device_id"] == body["p_device"] and old["profile_id"] != profile):
+                if old is None or (role == "owner" and old["device_id"] == body["p_device"] and old["profile_id"] != profile):
                     COUNTER["n"] += 1
                     CLOUD[e["id"]] = {**e, "device_id": body["p_device"], "profile_id": profile, "role": role, "n": COUNTER["n"]}
                     n += 1
@@ -1095,10 +1097,12 @@ def main():
         tap(page, '[data-nav="start"]')
         page.wait_for_selector(".quiz")
         page.wait_for_timeout(500)
+        early = page.evaluate("() => (window.__said || []).slice()")
+        page.wait_for_timeout(1300)
         heard = page.evaluate("() => (window.__said || []).slice()")
-        tap(page, '[data-act="say"]', 150)
-        voice = [title(), heard, page.evaluate("() => (window.__said || []).length"), page.evaluate(fits)]
-        check("with an italian voice a card is read aloud and has a listen button", voice == ["Урок 10", ["amore"], 2, True], str(voice))
+        tap(page, '[data-act="say"]', 1500)
+        voice = [title(), early, heard, page.evaluate("() => (window.__said || []).length"), page.evaluate(fits)]
+        check("with an italian voice a letter is named, then after a pause comes its word", voice == ["Урок 10", ["a"], ["a", "amore"], 4, True], str(voice))
         lesson()
         checks_ev = [e["payload"] for e in events(page) if e["type"] == "course_check"]
         check("every tenth lesson checks the pace", len(checks_ev) == 1 and [checks_ev[0].get(k) for k in ("lesson", "right", "total", "from", "to")] == [10, 8, 8, 2, 3], str(checks_ev))
@@ -1113,6 +1117,162 @@ def main():
         shot(page, "68-italian-summary")
         check("the hidden screen sums the course up",
               all(part in summary for part in ["Уроків пройдено 10", "Карток вивчено 0 із 211", "Карток у роботі 4", "останні 10 уроків 100 %", "Нових карток за урок 3", "Перевірки темпу", "10 100 % 2 → 3"]), summary)
+        ctx.close()
+        print("L. shopping: a list from the family device")
+        CLOUD.clear()
+        real_phone = dict(viewport={"width": 384, "height": 748}, device_scale_factor=2, has_touch=True, is_mobile=True, locale="uk-UA")
+        as_family = "try { if (!localStorage.getItem('nice-age.access')) localStorage.setItem('nice-age.access', JSON.stringify({ key: 'key-family-1', role: 'family', label: 'family' })); } catch (e) {}"
+        as_test = "try { if (!localStorage.getItem('nice-age.access')) localStorage.setItem('nice-age.access', JSON.stringify({ key: 'key-test-1', role: 'owner', label: 'test' })); } catch (e) {}"
+        home_fits = "() => { const m = document.querySelector('main.screen'); return m.scrollHeight <= m.clientHeight + 1; }"
+        shop_events = lambda role=None: sorted(e["type"] for e in CLOUD.values() if e["type"].startswith("shop_") and (role is None or e["role"] == role))
+
+        def home(pg):
+            pg.goto(BASE)
+            pg.wait_for_selector('[data-mode="train"]')
+            pg.wait_for_timeout(700)
+
+        def rows(pg):
+            return pg.evaluate("() => [...document.querySelectorAll('.shop-row')].map((r) => [r.querySelector('.shop-name').textContent, (r.querySelector('.shop-it') || {}).textContent || '', r.classList.contains('done')])")
+
+        def lines(pg):
+            return pg.evaluate("() => [...document.querySelectorAll('.shop-line')].map((r) => [r.querySelector('.shop-line-name').textContent, r.classList.contains('done')])")
+
+        def wait_for(pg, js, ms=9000):
+            try:
+                pg.wait_for_function(js, timeout=ms)
+                return True
+            except Exception:
+                return False
+
+        mom_ctx = browser.new_context(**real_phone, service_workers="block")
+        mom = new_page(mom_ctx)
+        home(mom)
+        look_tile = mom.locator('[data-nav="shop"] .sub').inner_text() if mom.locator('[data-nav="shop"]').count() else ""
+        check("mom's home screen always has the shopping tile, without a list it offers to look",
+              look_tile == "Подивитись список" and mom.locator(".modes").count() == 0 and mom.locator(".lead").inner_text() == "Що робимо сьогодні?" and mom.evaluate(home_fits), look_tile)
+        tap(mom, '[data-nav="shop"]')
+        mom.wait_for_selector('[data-shop="empty"]')
+        nothing = [mom.locator(".shop-empty .lead").inner_text(), mom.locator('[data-shop="fetch"]').inner_text(), mom.locator("input").count()]
+        shot(mom, "69-shop-mom-empty")
+
+        fam_ctx = browser.new_context(**real_phone, service_workers="block")
+        fam = new_page(fam_ctx, seed=False)
+        fam.add_init_script(as_family)
+        home(fam)
+        check("a family device has the view and edit switch and starts in view", fam.locator('[data-modes="view"]').count() == 1 and fam.locator('[data-nav="shop"] .sub').inner_text() == "Подивитись список" and fam.evaluate(home_fits))
+        tap(fam, '[data-mode-set="edit"]')
+        sub = fam.locator('[data-nav="shop"] .sub').inner_text() if fam.locator('[data-nav="shop"]').count() else ""
+        sub += " |" + fam.locator('[data-nav="version"]').inner_text().split("·")[-1]
+        check("in edit mode the shopping tile offers a new list", fam.locator('[data-modes="edit"]').count() == 1 and sub == "Новий список | змінюю" and fam.evaluate(home_fits), sub)
+        shot(fam, "70-shop-family-home")
+        tap(fam, '[data-nav="shop"]')
+        fam.wait_for_selector('[data-shop-mode="edit"]')
+        blank = [fam.locator("[data-store]").count(), fam.locator('[data-shop="send"]').is_disabled()]
+        tap(fam, '[data-store="conad"]', 150)
+        fam.locator('[data-shop="input"]').fill("мо")
+        fam.wait_for_timeout(150)
+        hints = fam.evaluate("() => [...document.querySelectorAll('[data-hint]')].map((b) => b.dataset.hint)")
+        shot(fam, "71-shop-new-list")
+        tap(fam, '[data-hint="Молоко"]', 150)
+        fam.locator('[data-shop="input"]').fill("хліб")
+        fam.locator('[data-shop="input"]').press("Enter")
+        fam.locator('[data-shop="input"]').fill("свічки")
+        tap(fam, '[data-shop="add"]', 150)
+        draft = lines(fam)
+        check("the family device builds a list from the dictionary and from typed words",
+              blank == [4, True] and hints[0] == "Молоко" and "Морква" in hints and draft == [["Молоко", False], ["Хліб", False], ["Свічки", False]] and not fam.locator('[data-shop="send"]').is_disabled(), f"{blank} {hints} {draft}")
+        tap(fam, '[data-shop="send"]', 1500)
+        sent = [e for e in CLOUD.values() if e["type"] == "shop_list_sent"]
+        check("sending the list writes it to mom's profile from the family key",
+              len(sent) == 1 and sent[0]["role"] == "family" and sent[0]["profile_id"] == "p-mama" and [i["name"] for i in sent[0]["payload"]["items"]] == ["Молоко", "Хліб", "Свічки"]
+              and fam.locator('[data-shop="count"]').inner_text() == "куплено 0 із 3", str([(e["role"], e["profile_id"]) for e in sent]))
+
+        tap(mom, '[data-shop="fetch"]', 900)
+        got = [len(rows(mom)), mom.locator(".toast").inner_text() if mom.locator(".toast").count() else ""]
+        check("on the empty list screen mom can ask for the list herself", nothing == ["Списку поки немає", "Отримати список", 0] and got[0] == 3 and got[1] in ("Список отримано", "Нового немає"), f"{nothing} {got}")
+        home(mom)
+        tile_text = mom.locator('[data-nav="shop"]').inner_text().replace("\n", " | ") if mom.locator('[data-nav="shop"]').count() else ""
+        sizes = mom.evaluate("() => [...document.querySelectorAll('main .tile')].map((t) => Math.round(t.getBoundingClientRect().height))")
+        check("mom's home screen gets the shopping tile and still fits 384x748", "Покупки" in tile_text and "Conad · 3 товари" in tile_text and mom.evaluate(home_fits) and len(sizes) == 3 and min(sizes) >= 92, f"{tile_text} {sizes}")
+        shot(mom, "72-shop-mom-home")
+        tap(mom, '[data-nav="shop"]')
+        mom.wait_for_selector('[data-shop-mode="view"]')
+        look = mom.evaluate("""() => ({ rows: [...document.querySelectorAll('.shop-row')].map((r) => Math.round(r.getBoundingClientRect().height)),
+            small: Math.min(...[...document.querySelectorAll('.shop-row span, .shop-head span')].filter((e) => e.children.length === 0 && e.textContent.trim()).map((e) => parseFloat(getComputedStyle(e).fontSize))),
+            inputs: document.querySelectorAll('input, textarea').length, wide: document.querySelector('main.screen').scrollWidth <= document.querySelector('main.screen').clientWidth })""")
+        check("mom's list has big rows with the italian name and nothing to type",
+              rows(mom) == [["Молоко", "LATTE · латте", False], ["Хліб", "PANE · пане", False], ["Свічки", "", False]] and min(look["rows"]) >= 64 and look["small"] >= 20 and look["inputs"] == 0 and look["wide"]
+              and mom.locator(".modes").count() == 0, f"{rows(mom)} {look}")
+        tap(mom, '.shop-row[data-item]', 300)
+        state = [rows(mom)[0], mom.locator('[data-shop="count"]').inner_text()]
+        shot(mom, "73-shop-mom-list")
+        check("a tap marks the item as bought and the row stays in place", state == [["Молоко", "LATTE · латте", True], "куплено 1 із 3"], str(state))
+        seen = wait_for(fam, "() => document.querySelectorAll('.shop-line.done').length === 1")
+        when = fam.locator(".shop-when").inner_text() if seen else ""
+        check("the family device sees mom's mark by itself", seen and when.startswith("✓ ") and shop_events("owner") == ["shop_item_toggled"] and fam.locator('[data-shop="count"]').inner_text() == "куплено 1 із 3", f"{seen} {when} {shop_events()}")
+        shot(fam, "74-shop-family-list")
+
+        fam.locator('[data-shop="input"]').fill("сир")
+        fam.locator('[data-shop="input"]').press("Enter")
+        fam.locator('.shop-line:has-text("Свічки") .shop-x').tap()
+        fam.locator('.shop-line:has-text("Хліб") .shop-line-main').tap()
+        changed = wait_for(mom, "() => { const r = [...document.querySelectorAll('.shop-row')].map((x) => x.querySelector('.shop-name').textContent + (x.classList.contains('done') ? '+' : '')); return r.join(',') === 'Молоко+,Хліб+,Сир'; }")
+        check("products added, removed and marked on the family device reach mom's open list", changed and mom.locator('[data-shop="count"]').inner_text() == "куплено 2 із 3", str(rows(mom)))
+
+        tap(fam, '[data-shop="close"]', 200)
+        asks = fam.locator('[data-shop="close"]').inner_text()
+        tap(fam, '[data-shop="close"]', 300)
+        empty = wait_for(mom, "() => !!document.querySelector('[data-shop=empty]')")
+        check("closing the list takes two taps and clears it at mom's", asks == "Точно? Список зникне у мами" and empty and fam.locator("[data-store]").count() == 4, f"{asks} {empty}")
+        tap(mom, '[data-nav="main"]', 600)
+        check("after that mom's tile offers to look for a list again", mom.locator('[data-mode="train"]').count() == 1 and mom.locator('[data-nav="shop"] .sub').inner_text() == "Подивитись список")
+
+        fam.locator('[data-shop="input"]').fill("молоко")
+        fam.locator('[data-shop="input"]').press("Enter")
+        tap(fam, '[data-shop="send"]', 1200)
+        before = len(CLOUD)
+        tap(fam, '[data-mode-set="view"]')
+        fam.wait_for_selector('[data-shop-mode="view"]')
+        tap(fam, '.shop-row[data-item]', 1500)
+        in_view = [rows(fam), fam.locator("input").count(), len(CLOUD) == before]
+        tap(fam, '[data-mode-set="edit"]')
+        fam.wait_for_selector('[data-shop-mode="edit"]')
+        in_edit = lines(fam)
+        check("in view mode the family device shows mom's list and its taps go nowhere",
+              in_view == [[["Молоко", "LATTE · латте", True]], 0, True] and in_edit == [["Молоко", False]], f"{in_view} {in_edit}")
+        fam_device = fam.evaluate("() => localStorage.getItem('nice-age.device')")
+        local_types = sorted({e["type"] for e in events(fam) if e.get("local")})
+        sent_types = sorted({e["type"] for e in CLOUD.values() if e["device_id"] == fam_device})
+        check("only shopping events leave the family device", "app_open" in local_types and "shop_item_toggled" in local_types and sent_types and all(t.startswith("shop_") for t in sent_types), f"local={local_types} sent={sent_types}")
+        mom_ctx.close()
+        fam_ctx.close()
+
+        ctx = browser.new_context(viewport={"width": 360, "height": 640}, device_scale_factor=2, has_touch=True, is_mobile=True, locale="uk-UA", service_workers="block")
+        page = new_page(ctx, seed=False)
+        page.add_init_script(as_test)
+        home(page)
+        start = [page.locator('[data-modes="view"]').count(), page.locator('[data-nav="shop"]').count()]
+        tap(page, '[data-mode-set="edit"]')
+        tap(page, '[data-nav="shop"]')
+        page.wait_for_selector('[data-shop-mode="edit"]')
+        tap(page, '[data-store="any"]', 150)
+        page.locator('[data-shop="input"]').fill("пакети")
+        page.wait_for_timeout(150)
+        tap(page, '[data-hint="Пакети для сміття"]', 150)
+        page.locator('[data-shop="input"]').fill("олія")
+        page.wait_for_timeout(150)
+        tap(page, '[data-hint="Олія соняшникова"]', 150)
+        tap(page, '[data-shop="send"]', 500)
+        tap(page, '[data-mode-set="view"]')
+        page.wait_for_selector('[data-shop-mode="view"]')
+        small = page.evaluate("""() => { const m = document.querySelector('main.screen'); return { wide: m.scrollWidth <= m.clientWidth,
+            rows: [...document.querySelectorAll('.shop-row')].map((r) => [r.querySelector('.shop-name').textContent, Math.round(r.getBoundingClientRect().height), r.scrollWidth <= r.clientWidth + 1]) }; }""")
+        shot(page, "75-shop-small")
+        tap(page, '[data-nav="back"]', 600)
+        fits_home = page.evaluate(home_fits)
+        shot(page, "76-shop-small-home")
+        check("the test profile can try both sides, and long names fit a 360x640 screen",
+              start == [1, 1] and small["wide"] and [r[0] for r in small["rows"]] == ["Пакети для сміття", "Олія соняшникова"] and all(r[1] >= 64 and r[2] for r in small["rows"]) and fits_home, f"{start} {small} home={fits_home}")
         ctx.close()
         browser.close()
 

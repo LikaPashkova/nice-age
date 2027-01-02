@@ -1,6 +1,7 @@
 import cfg from '../../config.js';
 import * as db from './db.js';
 import { RULES } from '../engines/rules.js';
+import { normalizeShop } from './shop.js';
 
 const SHAPE = 4;
 
@@ -43,6 +44,15 @@ async function fetchContent() {
     if (packs.length) activities.push({ ...a, packs });
   }
 
+  let shop = null;
+  if (m.shop) {
+    try {
+      shop = normalizeShop(await fetchJson(new URL(m.shop, base)));
+    } catch (err) {
+      console.warn('content: shop failed', err);
+    }
+  }
+
   const modes = (m.modes || []).filter((md) => md && md.id && md.enabled !== false && activities.some((a) => a.mode === md.id));
   if (!modes.length) throw new Error('content: nothing to show');
 
@@ -52,6 +62,7 @@ async function fetchContent() {
     bonus: { name: (m.bonus && m.bonus.name) || 'Зірочки', icon: (m.bonus && m.bonus.icon) || '⭐' },
     modes,
     activities,
+    shop,
     fetchedAt: new Date().toISOString(),
     shape: SHAPE,
   };

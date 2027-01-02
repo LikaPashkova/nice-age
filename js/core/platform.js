@@ -96,7 +96,9 @@ function voiceFor(lang) {
 
 export const voiceLangs = () => [...new Set(voices.map((v) => String(v.lang || '').replace('_', '-')).filter(Boolean))].sort();
 
-export function speak(text, lang) {
+let nextPart = null;
+
+function utter(text, lang, fresh) {
   if (!soundOn || !hasWindow || !('speechSynthesis' in window)) return false;
   const voice = voiceFor(lang);
   if (!voice) return false;
@@ -105,12 +107,29 @@ export function speak(text, lang) {
     u.voice = voice;
     u.lang = voice.lang.replace('_', '-');
     u.rate = 0.85;
-    if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
+    if (fresh && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel();
     speechSynthesis.speak(u);
     return true;
   } catch {
     return false;
   }
+}
+
+export function speak(text, lang) {
+  clearTimeout(nextPart);
+  return utter(text, lang, true);
+}
+
+export function speakThen(first, second, lang, gap = 1100) {
+  if (!speak(first, lang)) return false;
+  nextPart = setTimeout(() => utter(second, lang, false), gap);
+  return true;
+}
+
+export function hush() {
+  clearTimeout(nextPart);
+  if (!hasWindow || !('speechSynthesis' in window)) return;
+  try { if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel(); } catch {  }
 }
 export const hasVoice = (lang) => !!voiceFor(lang);
 

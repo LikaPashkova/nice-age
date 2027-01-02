@@ -4,8 +4,8 @@ import * as db from './core/db.js';
 import { initLog, log, logEvent } from './core/log.js';
 import { loadContent } from './core/content.js';
 import { loadDict } from './core/dict.js';
-import { initSync, push, pull, join, claim, leave, scheduleSync, syncState, pendingCount } from './core/sync.js';
-import { access, initAccess, takeLinkKey } from './core/access.js';
+import { initSync, push, pull, join, claim, leave, scheduleSync, syncState, pendingCount, watch } from './core/sync.js';
+import { access, initAccess, takeLinkKey, hasModes, editing, setEditing } from './core/access.js';
 import * as fx from './core/platform.js';
 import { levelKey, bonusBalance, localDay } from './core/progress.js';
 import { TIER_COUNT, tiersOf, tierDone, pick, locate, after, firstOpen, leastPlayed, sizeLabel } from './core/tiers.js';
@@ -13,6 +13,7 @@ import { praise } from './core/praise.js';
 import { foldCourse, buildLesson, paceCheck, courseView } from './core/course.js';
 import { engines } from './engines/index.js';
 import { screenAdmin } from './screens/admin.js';
+import { screenShop, refreshShop, leaveShop, shopList, shopLabel } from './screens/shop.js';
 
 const app = document.getElementById('app');
 
@@ -151,7 +152,24 @@ function starsPill() {
     h('span', { class: 'lbl' }, content.bonus.name));
 }
 
+function modeSwitch() {
+  if (!hasModes()) return null;
+  const on = editing();
+  const set = (edit) => () => {
+    if (edit === editing()) return;
+    setEditing(edit);
+    fx.sfx('tap');
+    render();
+  };
+  return h('div', { class: 'modes', 'data-modes': on ? 'edit' : 'view' },
+    h('button', { class: `btn small${on ? '' : ' on'}`, 'data-mode-set': 'view', onclick: set(false) }, '👁 Дивлюсь'),
+    h('button', { class: `btn small${on ? ' on edit' : ''}`, 'data-mode-set': 'edit', onclick: set(true) }, '✏️ Змінюю'));
+}
+
 function screenHome() {
+  const list = shopList();
+  const shop = !!list || editing() || !!access.key;
+  const modes = hasModes();
   let taps = 0;
   let tapAt = 0;
   const foot = h('button', {
@@ -171,9 +189,17 @@ function screenHome() {
 
   return [
     bar({ title: content.title, back: false, home: false }),
-    h('main', { class: 'screen home' },
-      h('p', { class: 'lead' }, 'Що робимо сьогодні?'),
+    h('main', { class: `screen home${shop ? ' with-shop' : ''}${modes ? ' with-modes' : ''}` },
+      modes ? modeSwitch() : h('p', { class: 'lead' }, 'Що робимо сьогодні?'),
       starsPill(),
+      shop ? tile({
+        ico: '🛒',
+        title: 'Покупки',
+        sub: list ? shopLabel(list) : editing() ? 'Новий список' : 'Подивитись список',
+        cls: 'shop-tile',
+        onTap: () => go({ name: 'shop' }),
+        attrs: { 'data-nav': 'shop' },
+      }) : null,
       content.modes.map((m) => h('button', {
         class: `tile big mode-${m.id}`,
         'data-mode': m.id,
@@ -374,6 +400,10 @@ const SCREENS = {
   mode: screenMode,
   levels: screenLevels,
   game: screenGame,
+  shop: () => {
+    cleanup = leaveShop;
+    return screenShop({ bar, content, goHome, modeSwitch });
+  },
   admin: () => screenAdmin({
     bar, cfg, log, logEvent, syncState, pendingCount, push, pull, leave, access, fx, db,
     content: () => content,
@@ -400,6 +430,7 @@ function render() {
     nodes = screenHome();
   }
   app.replaceChildren(...nodes.flat(Infinity).filter(Boolean));
+  watch(top().name === 'shop' ? 5000 : top().name === 'home' ? 300000 : 0, afterPull);
 }
 
 function screenNoContent() {
@@ -454,14 +485,15 @@ function onVisibility() {
 }
 
 function roleNote() {
-  if (access.role === 'family') return ' · перегляд';
+  if (access.role === 'family') return editing() ? ' · змінюю' : ' · перегляд';
   return access.label === 'test' ? ' · тест' : '';
 }
 
 function afterPull(added) {
   if (!(added > 0)) return;
   applySettings();
-  if (top().name !== 'game') render();
+  if (top().name === 'shop') refreshShop();
+  else if (top().name !== 'game') render();
 }
 
 async function connect(key) {

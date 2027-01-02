@@ -1,5 +1,5 @@
 export default {
-  appVersion: '0.5.0',
+  appVersion: '0.6.0',
   supabaseUrl: 'https://sucyrsbmlhjbtzktvvop.supabase.co',
   supabaseKey: 'sb_publishable_PFe8lZImDfC0qbkM0W06GQ_tbHGBvx9',
   contentUrl: 'content/manifest.json',

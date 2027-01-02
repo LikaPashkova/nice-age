@@ -26,6 +26,11 @@ function describe(e) {
     case 'setting_change': return `налаштування: ${p.key} = ${p.value}`;
     case 'bonus_earned': return `бонус +${p.amount}${p.word ? `: слово ${p.word}` : ''}`;
     case 'bonus_spent': return `бонус −${p.amount}`;
+    case 'shop_list_sent': return `покупки: список «${p.title || ''}», товарів ${(p.items || []).length}`;
+    case 'shop_item_added': return `покупки: додано ${(p.item && p.item.name) || ''}`;
+    case 'shop_item_removed': return 'покупки: прибрано товар';
+    case 'shop_item_toggled': return `покупки: ${p.on ? 'куплено' : 'знято позначку'}`;
+    case 'shop_list_closed': return 'покупки: список закрито';
     case 'card_new': return `нова картка: ${p.card}`;
     case 'quiz_answer': return `відповідь: ${p.show} → ${p.picked} ${p.ok ? '✓' : '✗'}`;
     case 'course_check': return `перевірка темпу: урок ${p.lesson}, вірно ${p.right} із ${p.total}, нових ${p.from} → ${p.to}`;
@@ -37,7 +42,7 @@ function describe(e) {
 
 export function screenAdmin(api) {
   const { bar, cfg, log, syncState, pendingCount, push, pull, leave, access, fx, db } = api;
-  const PROFILE = { mama: 'мама', family: 'родина (перегляд)', test: 'тест' };
+  const PROFILE = { mama: 'мама', family: 'родина', test: 'тест' };
   const profileText = access.key ? PROFILE[access.label] || 'підключено' : 'не підключено';
   const content = api.content();
   const t = log.progress.totals;
